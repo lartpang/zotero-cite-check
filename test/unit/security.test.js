@@ -71,9 +71,14 @@ test('the stdio bridge signs each request and sends no token', async (t) => {
 		return;
 	}
 	const port = server.address().port;
-	const script = `import { bridge } from ${JSON.stringify(fileURLToPath(new URL('../../src/analyzer/mcp.js', import.meta.url)))}; await bridge(process.argv[1]);`;
-	const run = (url, input) => new Promise((resolve) => {
-		const child = spawn(process.execPath, ['--input-type=module', '-e', script, url], { env: { ...process.env, CITE_CHECK_TOKEN: 'tok-123' } });
+	const { mkdtempSync, writeFileSync } = await import('node:fs');
+	const { tmpdir } = await import('node:os');
+	const { join } = await import('node:path');
+	const tokenFile = join(mkdtempSync(join(tmpdir(), 'cc-token-')), 'token');
+	writeFileSync(tokenFile, 'tok-123\n');
+	const script = `import { bridge } from ${JSON.stringify(fileURLToPath(new URL('../../src/analyzer/mcp.js', import.meta.url)))}; await bridge(process.argv[1], { tokenFile: process.argv[2] || null });`;
+	const run = (url, input, { file = tokenFile, env = '' } = {}) => new Promise((resolve) => {
+		const child = spawn(process.execPath, ['--input-type=module', '-e', script, url, ...(file ? [file] : [])], { env: { ...process.env, CITE_CHECK_TOKEN: env || '' } });
 		let out = '';
 		let err = '';
 		child.stdout.on('data', c => (out += c));
@@ -90,6 +95,11 @@ test('the stdio bridge signs each request and sends no token', async (t) => {
 		assert.equal(h.authorization, undefined);
 		assert.doesNotMatch(JSON.stringify(h), /tok-123/);
 		assert.ok(verifyRequest(sha256, 'tok-123', seen[0].body, h['x-cite-check-auth'], new Map()).ok);
+		// Configurations of earlier versions: the token in the environment.
+		const legacy = await run(`http://127.0.0.1:${port}/cite-check/mcp`, '{"jsonrpc":"2.0","id":2,"method":"ping"}\n', { file: null, env: 'tok-123' });
+		assert.equal(legacy.code, 0, legacy.err);
+		assert.ok(verifyRequest(sha256, 'tok-123', seen[1].body, seen[1].headers['x-cite-check-auth'], new Map()).ok);
+		seen.pop();
 		const bad = await run('http://example.org/cite-check/mcp', '{"jsonrpc":"2.0","id":1,"method":"ping"}\n');
 		assert.equal(bad.code, 2);
 		assert.match(bad.err, /not this computer/);

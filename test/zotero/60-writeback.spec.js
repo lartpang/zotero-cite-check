@@ -7,7 +7,9 @@ import { newProject } from '../../src/lib/project-model.js';
 import { exportProject, loadAnalysis } from '../../src/zotero/export.js';
 import { projectDir } from '../../src/zotero/project.js';
 import { clearAnnotations, setHumanVerdict, writeBack } from '../../src/zotero/writeback.js';
-import { migrateProjects, readRecord, recordItem } from '../../src/zotero/record.js';
+import { cleanEvidenceComments, migrateProjects, projectResults, readRecord, recordItem } from '../../src/zotero/record.js';
+import { evidenceComment } from '../../src/lib/annotate.js';
+import { outputLabels } from '../../src/lib/labels.js';
 import { createItemWithPdfPages } from './fixtures.js';
 
 describe('write-back: annotations and the annotation note', function () {
@@ -271,18 +273,55 @@ describe('write-back: annotations and the annotation note', function () {
 		const legacy = { ...r.record.annotations.map, note: r.note.key };
 		legacy.evidence = { ...legacy.evidence, [victim.key]: { attachment_key: cited.attachment.key, cite_ids: [] } };
 		await IOUtils.writeJSON(PathUtils.join(dir, 'annotations.json'), legacy);
-		assert.equal(await migrateProjects(), 1);
+		assert.deepEqual(await migrateProjects(), { records: 1, waiting: 0 });
 		const { record } = await readRecord(citing.parent);
 		assert.equal(record.human[one.cite_id].note, 'from 0.15');
 		assert.equal(record.annotations.note, r.note.key);
 		assert.notProperty(record.annotations.map.evidence, victim.key, 'only what the note links');
 		assert.isFalse(await IOUtils.exists(PathUtils.join(dir, 'annotations.json')));
-		assert.equal(await migrateProjects(), 0, 'once');
+		assert.deepEqual(await migrateProjects(), { records: 0, waiting: 0 }, 'once');
 		const counts = own(cited.attachment).length;
 		const again = await writeBack(project);
 		assert.isOk(Zotero.Items.get(victim.id), 'not deleted');
 		assert.lengthOf(own(cited.attachment), counts, 'the project’s own replaced');
 		assert.include(again.note.getNote(), 'from 0.15');
 		await Zotero.Items.erase([victim.id]);
+	});
+
+	it('an older evidence comment loses the paper’s text, keeping the OCR line', async function () {
+		const r = await writeBack(project);
+		const [evidence] = own(cited.attachment);
+		evidence.annotationComment = 'Cite Check · 证据 · 《Citing》中 1 处引用用到这段原文\n\n第 1 页 [1]：“Earlier work showed that cats sleep a lot.”\n理由：原文写了。\n\n（扫描版：文字来自 MinerU OCR，高亮位置为估算）';
+		await evidence.saveTx();
+		const L = outputLabels('zh');
+		assert.equal(await cleanEvidenceComments(uses => evidenceComment(uses, L), L.evidenceBare), 1);
+		assert.match(evidence.annotationComment, /^Cite Check · 证据 · 1 处引用用到这段原文 · /);
+		assert.notInclude(evidence.annotationComment, 'Earlier work');
+		assert.notInclude(evidence.annotationComment, 'Citing');
+		assert.include(evidence.annotationComment, 'MinerU OCR');
+		assert.equal(await cleanEvidenceComments(uses => evidenceComment(uses, L), L.evidenceBare), 0, 'once');
+		assert.isOk(Zotero.Items.get(r.note.id));
+	});
+
+	it('a project of an older version never written back puts nothing into the library; its verdicts wait locally', async function () {
+		await clearAnnotations(project);
+		await recordItem(citing.parent).eraseTx();
+		project.annotations = null;
+		const dir = projectDir(project.project_id);
+		await IOUtils.remove(PathUtils.join(dir, 'project.json'));
+		await exportProject(project);
+		const rows = (await IOUtils.readUTF8(PathUtils.join(dir, 'results.jsonl'))).trim().split('\n').map(l => JSON.parse(l));
+		const one = rows.find(x => x.ref === '1');
+		Object.assign(one, { human_verdict: '不支持', human_note: 'waiting', human_at: '2026-01-01T00:00:00Z' });
+		await IOUtils.writeUTF8(PathUtils.join(dir, 'results.jsonl'), toJSONL(rows));
+		assert.deepEqual(await migrateProjects(), { records: 0, waiting: 1 });
+		assert.isNull(recordItem(citing.parent), 'no record: nothing synced');
+		const shown = (await projectResults(project)).rows.find(x => x.cite_id === one.cite_id);
+		assert.equal(shown.human_note, 'waiting', 'shown on this computer');
+		const r = await writeBack(project);
+		assert.isOk(recordItem(citing.parent), 'the write-back creates the record');
+		assert.equal((await readRecord(citing.parent)).record.human[one.cite_id].note, 'waiting');
+		assert.include(r.note.getNote(), 'waiting');
+		assert.notOk(JSON.parse(Zotero.Prefs.get(`${PREF_PREFIX}.legacyHumanVerdicts`, true) || '{}')[project.project_id], 'no longer waiting');
 	});
 });

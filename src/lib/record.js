@@ -25,12 +25,31 @@ export function normalizeRecord(data, citingAttachment = null) {
 	};
 }
 
-const HUMAN_FIELDS = ['human_verdict', 'human_note', 'human_at', 'human_sig', 'human_previous', 'human_untrusted'];
+// What the record keeps of an agent's result: these fields only, so nothing else an agent or a tool put into a result
+// line (local paths, debugging context, request data, anything that claims to be the user's) reaches the library.
+// The citing sentence and context are not kept either: the export rebuilds them from the paper.
+const RESULT_TEXT = ['cite_id', 'ref', 'input_hash', 'verdict', 'model_verdict', 'content_type', 'intent', 'claim', 'reason',
+	'wrong_reference_note', 'model', 'prompt_version', 'created_at'];
+const RESULT_FLAGS = ['wrong_reference', 'injection_suspect'];
+const MAX_TEXT = 4000;
+const text = v => (v == null ? undefined : String(v).slice(0, MAX_TEXT));
 
-/** An agent's result without anything that claims to be the user's. */
+/** An agent's result reduced to the fields the record keeps (no human fields: those are the user's, kept apart). */
 export function agentPart(row) {
-	const out = { ...row };
-	for (const f of HUMAN_FIELDS) delete out[f];
+	const out = {};
+	for (const f of RESULT_TEXT) {
+		const v = text(row?.[f]);
+		if (v !== undefined) out[f] = v;
+	}
+	for (const f of RESULT_FLAGS) if (row?.[f] === true) out[f] = true;
+	if (Array.isArray(row?.evidence)) {
+		out.evidence = row.evidence.slice(0, 10).map(e => ({
+			attachment_key: e?.attachment_key == null ? null : String(e.attachment_key).slice(0, 16),
+			page: Number.isInteger(e?.page) ? e.page : null,
+			quote: String(e?.quote ?? '').slice(0, MAX_TEXT),
+			matched: e?.matched === true,
+		}));
+	}
 	return out;
 }
 

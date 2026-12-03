@@ -4,6 +4,7 @@
 //   text/<key>.json   page texts of the citing paper ("citing") and of every readable cited PDF (attachment key)
 // The analyzer writes results.jsonl next to them; cite_id + input_hash let it skip what has not changed.
 import { blockLayout } from './sdt-text.js';
+import { redactURLs } from './security.js';
 
 export const MANIFEST_VERSION = 1;
 export const CITATIONS_FILE = 'citations.jsonl';
@@ -115,7 +116,8 @@ export function buildManifest(project, { located, texts, citingText = true, now 
 			title: r.title ?? null,
 			first_author: r.first_author ?? null,
 			year: r.year ?? null,
-			text: r.text ?? null,
+			// The entry as agents see it (and the annotation note shows it): links with access credentials removed.
+			text: r.text == null ? null : redactURLs(r.text),
 			pdf: r.pdf ?? null,
 			fulltext: readable(r),
 			fulltext_status: r.fulltext_status ?? (r.item_key ? 'missing' : 'not-in-library'),

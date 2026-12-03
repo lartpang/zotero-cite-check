@@ -5,7 +5,7 @@ import { newProject } from '../../src/lib/project-model.js';
 import { exportProject } from '../../src/zotero/export.js';
 import { SIGNED_CONTENT_TYPE, signRequest } from '../../src/lib/security.js';
 import { randomHex, sha256 } from '../../src/zotero/crypto.js';
-import { allowProjectForAgents, bindAddon, handleHTTP, MCP_PATH, mcpClientConfig, mcpToken } from '../../src/zotero/mcp-host.js';
+import { allowProjectForAgents, bindAddon, ensureTokenFile, handleHTTP, MCP_PATH, mcpClientConfig, mcpToken } from '../../src/zotero/mcp-host.js';
 import { saveProject } from '../../src/zotero/project.js';
 import { createItemWithPdfPages } from './fixtures.js';
 
@@ -76,7 +76,7 @@ describe('MCP server inside Zotero', function () {
 		for (const item of items) await item.eraseTx();
 	});
 
-	it('is registered on Zotero’s HTTP server, with a 256-bit token replacing older ones', function () {
+	it('is registered on Zotero’s HTTP server, with a 256-bit token replacing older ones', async function () {
 		assert.isFunction(Zotero.Server.Endpoints[MCP_PATH]);
 		assert.match(mcpToken(), /^[0-9a-f]{64}$/);
 		const old = mcpToken();
@@ -85,6 +85,13 @@ describe('MCP server inside Zotero', function () {
 		const config = mcpClientConfig('/x/cite-check.mjs');
 		assert.notInclude(config.claude, '--transport http');
 		assert.include(config.claude, '-- node /x/cite-check.mjs mcp --zotero');
+		// No token anywhere in what is copied: the bridge reads it from the token file.
+		assert.include(config.claude, '--token-file');
+		assert.notInclude(config.claude, mcpToken());
+		assert.notInclude(JSON.stringify(config.stdio), mcpToken());
+		const file = await ensureTokenFile();
+		assert.equal((await IOUtils.readUTF8(file)).trim(), mcpToken());
+		assert.include(config.stdio.mcpServers['zotero-cite-check'].args, file);
 		assert.isNull(config.json, 'no plain HTTP configuration unless allowed');
 		assert.throws(() => mcpClientConfig('cite-check.mjs'), /not installed/, 'never a relative script that gets the token');
 	});

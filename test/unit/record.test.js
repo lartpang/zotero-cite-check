@@ -66,3 +66,12 @@ test('a click on an evidence highlight lists the places that use it, with their 
 	assert.equal(annotationToOpen({ ids: ['EVID0001'], ownKeys: new Map([['EVID0001', 'p']]) }), 'EVID0001', 'a Map of keys works');
 	assert.equal(annotationToOpen({ ids: ['EVID0001'], ownKeys: new Map() }), null);
 });
+
+test('the record keeps only the result fields it names', () => {
+	const kept = agentPart({
+		cite_id: 'a', ref: '3', input_hash: 'h', verdict: '支持', claim: 'c', reason: 'r', wrong_reference: true, injection_suspect: false,
+		evidence: [{ attachment_key: 'K', page: 2, quote: 'q', matched: true, local_path: '/Users/x/a.pdf', debug: { req: 1 } }],
+		sentence: 'S', context: 'C', bbox: [1], local_path: '/Users/x', request: { headers: {} }, human_verdict: '不支持',
+	});
+	assert.deepEqual(kept, { cite_id: 'a', ref: '3', input_hash: 'h', verdict: '支持', claim: 'c', reason: 'r', wrong_reference: true, evidence: [{ attachment_key: 'K', page: 2, quote: 'q', matched: true }] });
+});

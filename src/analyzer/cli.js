@@ -6,7 +6,7 @@
 //   node cite-check.mjs status             counts by verdict
 //   node cite-check.mjs ocr                scanned PDFs and the MinerU command for each
 //   node cite-check.mjs mcp                MCP server on stdin/stdout (tools for MCP-capable agents; see mcp.js)
-//   node cite-check.mjs mcp --zotero [url] stdio bridge to the MCP server inside Zotero (signs with CITE_CHECK_TOKEN)
+//   node cite-check.mjs mcp --zotero [url] stdio bridge to the MCP server inside Zotero (signs with the token in --token-file, or CITE_CHECK_TOKEN)
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -64,7 +64,8 @@ export function main(argv, dir = process.cwd()) {
 	const command = args[0] || 'status';
 	if (command === 'mcp') {
 		const at = args.indexOf('--zotero');
-		if (at >= 0) return bridge(args[at + 1] && !args[at + 1].startsWith('--') ? args[at + 1] : undefined);
+		const tf = args.indexOf('--token-file');
+		if (at >= 0) return bridge(args[at + 1] && !args[at + 1].startsWith('--') ? args[at + 1] : undefined, { tokenFile: tf >= 0 ? args[tf + 1] : null });
 		return serve(dir, typeof __VERSION__ === 'string' ? __VERSION__ : '0');
 	}
 	const data = load(dir);

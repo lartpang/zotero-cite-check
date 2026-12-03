@@ -145,9 +145,14 @@ describe('full text check and export for the analyzer', function () {
 		const dir = projectDir(exported.project_id);
 		const at = rel => PathUtils.join(dir, ...rel.split('/'));
 		assert.isTrue(await IOUtils.exists(at(textFile('citing'))));
+		// The folder setting points elsewhere now: the earlier folder is cleaned too.
+		const elsewhere = PathUtils.join(PathUtils.tempDir, `cite-check-export-other-${stamp}`);
+		Zotero.Prefs.set(PREF, elsewhere, true);
 		Zotero.Prefs.set(CITING, false, true);
 		try {
-			await withdrawCitingTexts();
+			const { failed } = await withdrawCitingTexts();
+			assert.deepEqual(failed, []);
+			Zotero.Prefs.set(PREF, tmpRoot, true);
 			assert.isFalse(await IOUtils.exists(at(textFile('citing'))));
 			const m = await IOUtils.readJSON(at('manifest.json'));
 			assert.isNull(m.citing_text);
@@ -161,6 +166,7 @@ describe('full text check and export for the analyzer', function () {
 		}
 		finally {
 			Zotero.Prefs.set(CITING, true, true);
+			Zotero.Prefs.set(PREF, tmpRoot, true);
 		}
 		const { manifest } = await exportProject(exported);
 		assert.equal(manifest.citing_text, textFile('citing'));

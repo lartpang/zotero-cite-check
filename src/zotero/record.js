@@ -1,6 +1,6 @@
 // The check record as a Zotero attachment: a JSON file under the checked paper (see src/lib/record.js for what it
 // holds and why it is in the library, not in the project folder). It syncs with the paper; agents never write it.
-import { OWN_TAG } from '../constants.js';
+import { OWN_TAG, PREF_PREFIX } from '../constants.js';
 import { parseJSONL } from '../lib/analysis.js';
 import { CITATIONS_FILE, RESULTS_FILE } from '../lib/manifest.js';
 import { emptyRecord, humanFromRows, legacyMap, mergeResultRows, noteAnnotationRefs, normalizeRecord, withHuman } from '../lib/record.js';
@@ -61,8 +61,38 @@ export async function readRecord(paper, citingAttachment = null) {
 	return { item, record: normalizeRecord(data, citingAttachment) };
 }
 
-/** Saves the record: into its attachment's file, or as a new attachment under the paper. */
-export async function saveRecord(paper, record) {
+// ---------- human verdicts of versions before 0.16, for projects never written back ----------
+// They stay on this computer (preferences) until the first write-back or human verdict creates the record: nothing
+// reaches the library, and a group library, without one of those actions.
+
+const pref = (key, value) => (value === undefined
+	? Zotero.Prefs.get(`${PREF_PREFIX}.${key}`, true)
+	: Zotero.Prefs.set(`${PREF_PREFIX}.${key}`, value, true));
+
+function pendingHuman() {
+	try {
+		const data = JSON.parse(String(pref('legacyHumanVerdicts') || '{}'));
+		return data && typeof data === 'object' ? data : {};
+	}
+	catch {
+		return {};
+	}
+}
+
+function setPendingHuman(projectId, human) {
+	const all = pendingHuman();
+	if (human && Object.keys(human).length) all[projectId] = human;
+	else delete all[projectId];
+	if (Object.keys(all).length) pref('legacyHumanVerdicts', JSON.stringify(all));
+	else Zotero.Prefs.clear(`${PREF_PREFIX}.legacyHumanVerdicts`, true);
+}
+
+/**
+ * Saves the record: into its attachment's file, or as a new attachment under the paper. Creating it is the moment
+ * the check reaches the library, so it happens only from a write-back or a human verdict (the user's actions).
+ * @param {string} [projectId] when creating: the project whose waiting human verdicts it now holds
+ */
+export async function saveRecord(paper, record, projectId = null) {
 	record.updated_at = new Date().toISOString();
 	const item = recordItem(paper);
 	if (item) {
@@ -80,6 +110,7 @@ export async function saveRecord(paper, record) {
 		const created = await Zotero.Attachments.importFromFile({ file, parentItemID: paper.id, title: RECORD_TITLE, contentType: 'application/json' });
 		created.addTag(OWN_TAG);
 		await created.saveTx({ skipSelect: true });
+		if (projectId) setPendingHuman(projectId, null);
 		return created;
 	}
 	finally {
@@ -101,54 +132,123 @@ export async function projectResults(project) {
 	const citations = await readJSONL(PathUtils.join(dir, CITATIONS_FILE));
 	const workspace = await readJSONL(PathUtils.join(dir, RESULTS_FILE));
 	const paper = paperOfProject(project);
-	const { record } = paper ? await readRecord(paper, project.citing_attachment) : { record: emptyRecord(project.citing_attachment) };
+	const { item, record } = paper ? await readRecord(paper, project.citing_attachment) : { item: null, record: emptyRecord(project.citing_attachment) };
+	// No record yet: human verdicts of an older version wait on this computer until it is created.
+	if (!item) record.human = { ...(pendingHuman()[project.project_id] || {}) };
 	const keep = citations.length ? new Set(citations.map(c => c.cite_id)) : null;
 	const rows = withHuman(mergeResultRows(record.results, workspace, keep), record.human);
 	return { paper, record, rows, citations };
 }
 
 /**
- * Once, after updating from a version before 0.16: every project folder with results gets its record. The human
- * verdicts of results.jsonl and the highlights of the last write-back (the annotation note's links; the old
- * annotations.json only where the note confirms it) are taken over as they were, then results.jsonl's human fields no
- * longer count. Returns the number of records created.
+ * After updating from a version before 0.16, for every project folder:
+ *   - written back before (its annotation note exists): the record is created, since the note already put the
+ *     analysis into the library. It takes the results, the human verdicts of results.jsonl and the highlights the
+ *     note links (the old annotations.json only where the note confirms it).
+ *   - never written back: nothing goes into the library. Its human verdicts wait on this computer until the user
+ *     writes back or gives a verdict.
+ * Then results.jsonl's human fields no longer count. Idempotent.
+ * @returns {Promise<{ records: number, waiting: number }>}
  */
 export async function migrateProjects() {
+	const out = { records: 0, waiting: 0 };
+	for (const { dir, project, paper } of await projectFolders()) {
+		try {
+			if (recordItem(paper)) continue;
+			const rows = await readJSONL(PathUtils.join(dir, RESULTS_FILE));
+			const legacyPath = PathUtils.join(dir, 'annotations.json');
+			const legacy = (await IOUtils.exists(legacyPath)) ? await IOUtils.readJSON(legacyPath).catch(() => null) : null;
+			const human = humanFromRows(rows);
+			const noteKey = project.annotations?.note || legacy?.note || null;
+			const note = noteKey && Zotero.Items.getByLibraryAndKey(project.library_id, noteKey);
+			if (!(note && note.isNote() && note.hasTag(OWN_TAG) && note.parentItem?.key === paper.key)) {
+				if (Object.keys(human).length && !pendingHuman()[project.project_id]) {
+					setPendingHuman(project.project_id, human);
+					out.waiting++;
+				}
+				continue;
+			}
+			const record = emptyRecord(project.citing_attachment);
+			record.results = mergeResultRows([], rows);
+			record.human = { ...(pendingHuman()[project.project_id] || {}), ...human };
+			const keys = noteAnnotationRefs(note.getNote()).map(r => r.key);
+			record.annotations = {
+				written_at: project.annotations?.written_at || legacy?.written_at || null,
+				note: note.key,
+				previous_notes: [],
+				map: legacyMap(legacy, keys) || { citing: {}, evidence: {}, by_cite: {} },
+			};
+			await saveRecord(paper, record, project.project_id);
+			await IOUtils.remove(legacyPath, { ignoreAbsent: true });
+			out.records++;
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
+	}
+	return out;
+}
+
+/** Project folders with their project and paper (folders whose project.json does not check out are left out). */
+async function projectFolders() {
 	const root = projectsRoot();
-	if (!(await IOUtils.exists(root))) return 0;
-	let created = 0;
+	if (!(await IOUtils.exists(root))) return [];
+	const out = [];
 	for (const dir of await IOUtils.getChildren(root)) {
 		const m = /^p_(\d+)_([A-Z0-9]{8})$/.exec(PathUtils.filename(dir));
 		if (!m) continue;
 		try {
 			const project = await loadProject(Number(m[1]), m[2], { mismatch: 'ignore' });
 			const paper = project && paperOfProject(project);
-			if (!paper || recordItem(paper)) continue;
-			const rows = await readJSONL(PathUtils.join(dir, RESULTS_FILE));
-			const legacyPath = PathUtils.join(dir, 'annotations.json');
-			const legacy = (await IOUtils.exists(legacyPath)) ? await IOUtils.readJSON(legacyPath).catch(() => null) : null;
-			if (!rows.length && !legacy && !project.annotations) continue;
-			const record = emptyRecord(project.citing_attachment);
-			record.results = mergeResultRows([], rows);
-			record.human = humanFromRows(rows);
-			const noteKey = project.annotations?.note || legacy?.note || null;
-			const note = noteKey && Zotero.Items.getByLibraryAndKey(project.library_id, noteKey);
-			if (note && note.isNote() && note.hasTag(OWN_TAG) && note.parentItem?.key === paper.key) {
-				const keys = noteAnnotationRefs(note.getNote()).map(r => r.key);
-				record.annotations = {
-					written_at: project.annotations?.written_at || legacy?.written_at || null,
-					note: note.key,
-					previous_notes: [],
-					map: legacyMap(legacy, keys) || { citing: {}, evidence: {}, by_cite: {} },
-				};
-			}
-			await saveRecord(paper, record);
-			await IOUtils.remove(legacyPath, { ignoreAbsent: true });
-			created++;
+			if (paper) out.push({ dir, project, paper });
 		}
 		catch (e) {
 			Zotero.logError(e);
 		}
 	}
-	return created;
+	return out;
+}
+
+/**
+ * Evidence highlights of versions before 0.16 carry the paper's text in their comment (title, citing sentences,
+ * claims, reasons, human notes). For every project, the evidence highlights its annotation note links (own-tagged, on
+ * a cited PDF) get the comment 0.16 writes: how many citations use the passage and the verdict, nothing of the paper.
+ * Idempotent. Returns the number of comments rewritten.
+ * @param {(uses: object[]) => string} commentFor the new comment for a highlight's uses ({ result } each)
+ */
+export async function cleanEvidenceComments(commentFor, bare) {
+	let changed = 0;
+	for (const { project, paper } of await projectFolders()) {
+		try {
+			const { record } = await readRecord(paper, project.citing_attachment);
+			const noteKey = record.annotations?.note || project.annotations?.note;
+			const note = noteKey && Zotero.Items.getByLibraryAndKey(project.library_id, noteKey);
+			if (!note || !note.isNote() || !note.hasTag(OWN_TAG) || note.parentItem?.key !== paper.key) continue;
+			const results = new Map(withHuman(record.results, record.human).map(r => [r.cite_id, r]));
+			const map = record.annotations?.map || {};
+			const toSave = [];
+			for (const { key, attachmentKey } of noteAnnotationRefs(note.getNote())) {
+				if (attachmentKey === project.citing_attachment) continue;
+				const a = Zotero.Items.getByLibraryAndKey(project.library_id, key);
+				if (!a || !a.isAnnotation() || !a.hasTag(OWN_TAG) || (attachmentKey && a.parentItem?.key !== attachmentKey)) continue;
+				const ids = map.evidence?.[key]?.cite_ids || [];
+				const head = ids.length ? commentFor(ids.map(id => ({ result: results.get(id) || null }))) : bare;
+				const ocr = /\n\n[（(][^\n]*MinerU OCR[^\n]*[)）]$/.exec(a.annotationComment || '');
+				const comment = head + (ocr ? ocr[0] : '');
+				if (a.annotationComment === comment) continue;
+				a.annotationComment = comment;
+				toSave.push(a);
+			}
+			if (toSave.length) {
+				await Zotero.DB.executeTransaction(async () => {
+					for (const a of toSave) await a.save({ skipSelect: true });
+				});
+				changed += toSave.length;
+			}
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
+	}
+	return changed;
 }

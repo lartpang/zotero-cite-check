@@ -24,7 +24,7 @@ import { writeBack } from './writeback.js';
 import { mineruParseCommand, mineruSkillPath } from './ocr.js';
 import { resultLanguage } from './language.js';
 import { MINERU_SUPPORTED } from '../lib/mineru.js';
-import { isPrivateURL, publicURL, SIGNATURE_HEADER, SIGNED_CONTENT_TYPE, verifyRequest } from '../lib/security.js';
+import { isPrivateURL, publicURL, redactURLs, SIGNATURE_HEADER, SIGNED_CONTENT_TYPE, verifyRequest } from '../lib/security.js';
 import { attachPDFFromPrivateURL, scrubURLField } from './web.js';
 import { randomHex, sha256 } from './crypto.js';
 import { projectResults } from './record.js';
@@ -48,8 +48,38 @@ export function mcpToken({ renew = false } = {}) {
 		token = randomHex(32);
 		pref('mcpToken', token);
 		pref('mcpTokenVersion', TOKEN_VERSION);
+		writeTokenFile(token).catch(e => Zotero.logError(e));
 	}
 	return token;
+}
+
+/**
+ * The file the stdio bridge reads the token from (Zotero's data directory, readable by this user only). Agent
+ * configurations name this file, not the token: no token in commands, the clipboard, shell history or agent config
+ * files, and renewing the token needs no new configuration.
+ */
+export function mcpTokenFile() {
+	return PathUtils.join(Zotero.DataDirectory.dir, 'cite-check-mcp.token');
+}
+
+async function writeTokenFile(token) {
+	const path = mcpTokenFile();
+	await IOUtils.writeUTF8(path, `${token}\n`, { tmpPath: `${path}.tmp` });
+	try {
+		await IOUtils.setPermissions(path, 0o600);
+	}
+	catch {
+		// not on every platform
+	}
+}
+
+/** The token file holds the current token (written when the token changes; checked before a configuration is copied). */
+export async function ensureTokenFile() {
+	const token = mcpToken();
+	const path = mcpTokenFile();
+	const current = (await IOUtils.exists(path)) ? (await IOUtils.readUTF8(path)).trim() : '';
+	if (current !== token) await writeTokenFile(token);
+	return path;
 }
 
 export const mcpEnabled = () => pref('mcpEnabled') !== false;
@@ -97,16 +127,18 @@ export function mcpURL() {
  * Ready-to-paste configuration for agents. The default runs the stdio bridge (signed requests); "json" is plain HTTP
  * with the token in a header, offered only when the user allowed that.
  */
-export function mcpClientConfig(bridgePath) {
+export function mcpClientConfig(bridgePath, tokenFile = mcpTokenFile()) {
 	if (!bridgePath || !PathUtils.isAbsolute(bridgePath)) throw new Error('the stdio bridge is not installed');
 	const url = mcpURL();
-	const token = mcpToken();
 	const q = s => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+	const args = [bridgePath, 'mcp', '--zotero', url, '--token-file', tokenFile];
 	return {
 		url,
-		claude: `claude mcp add zotero-cite-check -e CITE_CHECK_TOKEN=${token} -- node ${q(bridgePath)} mcp --zotero ${url}`,
-		stdio: { mcpServers: { 'zotero-cite-check': { command: 'node', args: [bridgePath, 'mcp', '--zotero', url], env: { CITE_CHECK_TOKEN: token } } } },
-		json: mcpBearerAllowed() ? { mcpServers: { 'zotero-cite-check': { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } } : null,
+		// The bridge reads the token from the file: neither the command nor the configuration contains it.
+		claude: `claude mcp add zotero-cite-check -- node ${args.map(q).join(' ')}`,
+		stdio: { mcpServers: { 'zotero-cite-check': { command: 'node', args } } },
+		// Plain HTTP (opt-in) has to carry the token itself.
+		json: mcpBearerAllowed() ? { mcpServers: { 'zotero-cite-check': { type: 'http', url, headers: { Authorization: `Bearer ${mcpToken()}` } } } } : null,
 	};
 }
 
@@ -360,7 +392,7 @@ async function callTool(name, args) {
 				reference_list: (project.references || []).map(r => ({
 					ref: r.ref, status: r.status, title: r.title ?? null, title_guess: r.title_guess ?? null, doi: r.doi ?? null,
 					item_key: r.item_key ?? null, fulltext_status: r.fulltext_status ?? null, fulltext_source: r.fulltext_source ?? null,
-					...(r.status === 'unresolved' || r.status === 'cancelled' ? { entry: r.text, reason: r.reason ?? null } : {}),
+					...(r.status === 'unresolved' || r.status === 'cancelled' ? { entry: redactURLs(r.text ?? ''), reason: r.reason ? redactURLs(r.reason) : null } : {}),
 				})),
 			});
 		}

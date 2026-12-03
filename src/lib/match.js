@@ -37,7 +37,24 @@ function cleanDoi(raw) {
  * @returns {{ doi: string|null, arxiv: string|null }}
  */
 export function extractIdentifiers(text) {
-	const s = String(text ?? '');
+	// In a web address only the path can hold an identifier: its query and fragment may hold an access token or a
+	// signature ("…/doi/10.1145/123?token=…"), which must not become part of a DOI that is looked up and stored.
+	const s = String(text ?? '').replace(/\b(https?):\s+\/\//gi, '$1://').replace(/https?:\/\/[^\s<>"]+/gi, (u) => {
+		try {
+			const url = new URL(u);
+			let path = url.pathname;
+			try {
+				path = decodeURIComponent(path);
+			}
+			catch {
+				// keep it encoded
+			}
+			return `${url.origin}${path}`;
+		}
+		catch {
+			return u.replace(/[?#].*$/, '');
+		}
+	});
 	let doi = null;
 	let arxiv = null;
 	const m = s.match(DOI_RE);

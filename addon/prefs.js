@@ -12,6 +12,8 @@ pref("extensions.cite-check.projectsDir", "");
 // Put the citing paper's full text into the project folder (text/citing.json; the read_citing_page tool). Off: agents
 // get only the citation sentences and their context (citations.jsonl).
 pref("extensions.cite-check.exportCitingText", true);
+// Every folder that has held projects (set by Cite Check): turning the option above off cleans them all.
+pref("extensions.cite-check.projectRoots", "[]");
 // OpenAlex API key (free, https://openalex.org/settings/api). Empty: requests share OpenAlex's small free daily budget
 // with everyone on the same IP address.
 pref("extensions.cite-check.openalexApiKey", "");
@@ -44,6 +46,8 @@ pref("extensions.cite-check.mineruHome", "");
 // Result language: what Cite Check writes into the library (annotation comments, the annotation note) and asks agents
 // to write (claims, reasons). "auto" = Zotero's interface language; "zh"; "en". Stored verdicts stay as they are.
 pref("extensions.cite-check.resultLanguage", "auto");
-// Set by Cite Check once the project folders of versions before 0.16 have their check records (results, human
-// verdicts and the last write-back, kept as an attachment under each checked paper).
-pref("extensions.cite-check.recordMigrated", false);
+// Set by Cite Check: how far projects of older versions have been brought up to date (2: projects written back have
+// their check record, old evidence comments carry no text of the paper). legacyHumanVerdicts: human verdicts of older
+// projects never written back, kept on this computer until the first write-back or verdict creates the record.
+pref("extensions.cite-check.migrationLevel", 0);
+pref("extensions.cite-check.legacyHumanVerdicts", "{}");

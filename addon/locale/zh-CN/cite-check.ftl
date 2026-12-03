@@ -156,7 +156,7 @@ cite-check-pref-mcp-enabled =
     .label = 开启 MCP 服务
 cite-check-pref-mcp-write =
     .label = 允许 agent 写入 Zotero（建项目、导入条目、附加 PDF、写批注）
-cite-check-pref-mcp-help = 地址只在本机可用。agent 通过 stdio 桥接连接，桥接用令牌为每个请求签名；令牌保存在 agent 的配置里，但不会在请求中传输。关闭写入时，agent 只能访问你开放给它们的项目（在各项目的“引用核查”区块里开关，下方列出），只能读取和提交核查结果，也不能检索你的文库；打开写入后，agent 可以访问所有核查项目、检索文库、建项目和条目、附加 PDF、写回批注。人工改判始终只能由你在 Zotero 里做。
+cite-check-pref-mcp-help = 地址只在本机可用。agent 通过 stdio 桥接连接，桥接用令牌为每个请求签名。桥接从 Zotero 数据目录里的令牌文件读取令牌：复制的配置里只有这个文件的路径，令牌本身也不会在请求中传输。关闭写入时，agent 只能访问你开放给它们的项目（在各项目的“引用核查”区块里开关，下方列出），只能读取和提交核查结果，也不能检索你的文库；打开写入后，agent 可以访问所有核查项目、检索文库、建项目和条目、附加 PDF、写回批注。人工改判始终只能由你在 Zotero 里做。
 cite-check-pref-mcp-bearer =
     .label = 同时接受通过普通 HTTP 直接携带令牌（供不支持 stdio 的 agent；令牌和论文文字会出现在 Zotero 的调试日志里）
 cite-check-pref-mcp-http-off = 先在上面打开普通 HTTP，才能复制这份配置
@@ -176,8 +176,8 @@ cite-check-pref-mcp-copy-stdio =
 cite-check-pref-mcp-renew =
     .label = 重新生成令牌…
 cite-check-pref-mcp-copied = 已复制到剪贴板
-cite-check-pref-mcp-renewed = 已生成新令牌：已配置过的 agent 需要换成新配置
-cite-check-confirm-renew-token = 生成新令牌后，已经配置好的 agent 都要换成新配置才能连上。继续？
+cite-check-pref-mcp-renewed = 已生成新令牌。用桥接配置的 agent 不受影响；普通 HTTP 配置需要重新复制。
+cite-check-confirm-renew-token = 生成新令牌？用桥接配置的 agent 会从令牌文件读到新令牌，不受影响；普通 HTTP 配置需要重新复制。
 cite-check-error-agent-busy = agent 正在处理这个项目，请等它完成后再操作。
 cite-check-agent-running = agent 正在处理这个项目：{ $kind ->
     [import] 检索并导入参考文献
@@ -205,3 +205,7 @@ cite-check-evidence-claim = 论断：
 cite-check-evidence-reason = 理由：
 cite-check-evidence-note = 人工备注：
 cite-check-evidence-open = 在论文中查看
+cite-check-migrated-evidence = Cite Check 已从旧版本写入被引 PDF 的 { $count } 条证据高亮中删去论文的文字（标题、引用句、分析）。此前带批注导出或分享过的 PDF 里可能仍有这些内容。
+cite-check-withdraw-failed = 有 { $count } 个项目文件夹里的论文全文没能删除（见下）。请手动删除其中的 text/citing.json，或删除这些文件夹。
+    
+    { $folders }

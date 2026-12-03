@@ -125,46 +125,86 @@ async function removeStaleTexts(dir, written, previous, citingAttachment) {
 	}
 }
 
+// Every folder that has held projects (the setting can point elsewhere later): withdrawing covers them all.
+const ROOTS_PREF = `${PREF_PREFIX}.projectRoots`;
+
+function knownRoots() {
+	try {
+		const list = JSON.parse(String(Zotero.Prefs.get(ROOTS_PREF, true) || '[]'));
+		return Array.isArray(list) ? list.filter(r => typeof r === 'string' && r) : [];
+	}
+	catch {
+		return [];
+	}
+}
+
+function rememberRoot(root) {
+	const list = knownRoots();
+	if (list.includes(root)) return;
+	list.push(root);
+	Zotero.Prefs.set(ROOTS_PREF, JSON.stringify(list), true);
+}
+
+/** Takes the paper's text out of one project folder: text/citing.json, and the PDF's path in manifest and project. */
+async function withdrawIn(dir) {
+	let removed = 0;
+	const projectPath = PathUtils.join(dir, 'project.json');
+	const project = (await IOUtils.exists(projectPath)) ? await IOUtils.readJSON(projectPath) : null;
+	const rel = textFile('citing');
+	const citingPath = PathUtils.join(dir, ...rel.split('/'));
+	if ((await IOUtils.exists(citingPath)) && (await isExportedText(dir, rel, project?.citing_attachment))) {
+		await IOUtils.remove(citingPath);
+		removed++;
+	}
+	const manifestPath = PathUtils.join(dir, 'manifest.json');
+	if (await IOUtils.exists(manifestPath)) {
+		const manifest = await IOUtils.readJSON(manifestPath);
+		if (manifest.citing_text || manifest.citing_pdf) {
+			manifest.citing_text = null;
+			manifest.citing_pdf = null;
+			if (Array.isArray(manifest.text_files)) manifest.text_files = manifest.text_files.filter(f => f !== rel);
+			await IOUtils.writeJSON(manifestPath, manifest, { tmpPath: `${manifestPath}.tmp` });
+		}
+	}
+	if (project?.citing_pdf) {
+		project.citing_pdf = null;
+		await IOUtils.writeJSON(projectPath, project, { tmpPath: `${projectPath}.tmp` });
+	}
+	if (await IOUtils.exists(citingPath)) throw new Error(`${citingPath} could not be removed`);
+	return removed;
+}
+
 /**
- * Takes the citing paper's text out of every project folder (the user turned off giving it to agents): text/
- * citing.json, and the PDF's path in manifest.json and project.json. Runs when the setting is turned off and at
- * startup while it is off, so folders exported before, or whose export failed since, do not keep it.
+ * Takes the citing paper's text out of every project folder (the user turned off giving it to agents), in every
+ * folder that has held projects: text/citing.json, and the PDF's path in manifest.json and project.json. Runs when the
+ * setting is turned off and at startup while it is off; an export running at that moment checks again when it ends.
+ * @returns {Promise<{ withdrawn: number, failed: string[] }>} failed: project folders that still hold the text
  */
 export async function withdrawCitingTexts() {
-	const root = projectsRoot();
-	if (!(await IOUtils.exists(root))) return 0;
-	let withdrawn = 0;
-	for (const dir of await IOUtils.getChildren(root)) {
-		if (!/^p_\d+_[A-Z0-9]{8}$/.test(PathUtils.filename(dir))) continue;
+	const out = { withdrawn: 0, failed: [] };
+	for (const root of [...new Set([projectsRoot(), ...knownRoots()])]) {
+		let dirs = [];
 		try {
-			const projectPath = PathUtils.join(dir, 'project.json');
-			const project = (await IOUtils.exists(projectPath)) ? await IOUtils.readJSON(projectPath) : null;
-			const rel = textFile('citing');
-			const citingPath = PathUtils.join(dir, ...rel.split('/'));
-			if ((await IOUtils.exists(citingPath)) && (await isExportedText(dir, rel, project?.citing_attachment))) {
-				await IOUtils.remove(citingPath);
-				withdrawn++;
-			}
-			const manifestPath = PathUtils.join(dir, 'manifest.json');
-			if (await IOUtils.exists(manifestPath)) {
-				const manifest = await IOUtils.readJSON(manifestPath);
-				if (manifest.citing_text || manifest.citing_pdf) {
-					manifest.citing_text = null;
-					manifest.citing_pdf = null;
-					if (Array.isArray(manifest.text_files)) manifest.text_files = manifest.text_files.filter(f => f !== rel);
-					await IOUtils.writeJSON(manifestPath, manifest, { tmpPath: `${manifestPath}.tmp` });
-				}
-			}
-			if (project?.citing_pdf) {
-				project.citing_pdf = null;
-				await IOUtils.writeJSON(projectPath, project, { tmpPath: `${projectPath}.tmp` });
-			}
+			if (!(await IOUtils.exists(root))) continue;
+			dirs = await IOUtils.getChildren(root);
 		}
 		catch (e) {
 			Zotero.logError(e);
+			out.failed.push(root);
+			continue;
+		}
+		for (const dir of dirs) {
+			if (!/^p_\d+_[A-Z0-9]{8}$/.test(PathUtils.filename(dir))) continue;
+			try {
+				out.withdrawn += await withdrawIn(dir);
+			}
+			catch (e) {
+				Zotero.logError(e);
+				out.failed.push(dir);
+			}
 		}
 	}
-	return withdrawn;
+	return out;
 }
 
 async function writeJSON(dir, name, data) {
@@ -233,6 +273,7 @@ export async function exportProject(project, { onProgress } = {}) {
 	manifest.text_files = [...written].sort();
 	await writeJSON(dir, 'manifest.json', manifest);
 	await removeStaleTexts(dir, written, previousManifest, project.citing_attachment);
+	rememberRoot(projectsRoot());
 	await writeAgentFiles(dir);
 	// Results of an earlier export (other ids, same input) follow their citation.
 	const resultsPath = PathUtils.join(dir, 'results.jsonl');
@@ -249,6 +290,12 @@ export async function exportProject(project, { onProgress } = {}) {
 		const { record } = await readRecord(paper, project.citing_attachment);
 		const seed = rowsToSeed(workspace, migrateResultIds(record.results, citations).results);
 		if (seed.length) await IOUtils.writeUTF8(resultsPath, toJSONL([...workspace, ...seed]), { tmpPath: `${resultsPath}.tmp` });
+	}
+
+	// Turned off while this export ran: what it wrote of the paper goes again.
+	if (citingText && !exportCitingText()) {
+		await withdrawIn(dir);
+		project.citing_pdf = null;
 	}
 
 	project.status = 'exported';

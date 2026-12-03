@@ -14,6 +14,7 @@ import {
 } from '../lib/annotate.js';
 import { CITATIONS_FILE } from '../lib/manifest.js';
 import { agentPart, noteAnnotationRefs } from '../lib/record.js';
+import { redactURLs } from '../lib/security.js';
 import { projectDir, saveProject } from './project.js';
 import { paperOfProject, projectResults, readRecord, recordItem, saveRecord } from './record.js';
 import { readDocument } from './sdt.js';
@@ -219,7 +220,7 @@ async function replaceAnnotations(project, { onProgress } = {}) {
 			const ref = refsByKey.get(String(c.ref)) || {};
 			const item = c.item_key ? Zotero.Items.getByLibraryAndKey(libraryID, c.item_key) : null;
 			const attachment = c.attachment_key ? Zotero.Items.getByLibraryAndKey(libraryID, c.attachment_key) : null;
-			const entry = { ref: c.ref, result: e.result, item, evidence: [], label: ref.text || ref.title || '' };
+			const entry = { ref: c.ref, result: e.result, item, evidence: [], label: redactURLs(ref.text || ref.title || '') };
 			place.entries.push(entry);
 			map.by_cite[c.cite_id] = { citing: citingRef ? citingRef.annotation.key : null, evidence: [], attachment_key: c.attachment_key || null };
 			if (!e.result || !attachment) continue;
@@ -285,13 +286,13 @@ async function replaceAnnotations(project, { onProgress } = {}) {
 	const previousNotes = previous.filter(i => i.isNote()).map(i => i.key);
 	record.results = rows.map(agentPart);
 	record.annotations = { written_at: writtenAt, note: note.key, previous_notes: previousNotes, map };
-	await saveRecord(paper, record);
+	await saveRecord(paper, record, project.project_id);
 	await Zotero.DB.executeTransaction(async () => {
 		for (const item of previous) await item.erase();
 		for (const item of created) await item.save({ skipSelect: true });
 	});
 	record.annotations.previous_notes = [];
-	await saveRecord(paper, record);
+	await saveRecord(paper, record, project.project_id);
 	await IOUtils.remove(PathUtils.join(dir, LEGACY_MAP_FILE), { ignoreAbsent: true });
 	project.annotations = {
 		written_at: writtenAt,
@@ -317,7 +318,7 @@ export function setHumanVerdict(project, citeID, verdict, note = null) {
 		record.results = rows.map(agentPart);
 		if (verdict) record.human[citeID] = { input_hash: row.input_hash, verdict, note: note || null, at: new Date().toISOString() };
 		else delete record.human[citeID];
-		await saveRecord(paper, record);
+		await saveRecord(paper, record, project.project_id);
 	});
 }
 
@@ -334,7 +335,7 @@ export function clearAnnotations(project) {
 		}
 		if (item && record.annotations) {
 			record.annotations = null;
-			await saveRecord(paper, record);
+			await saveRecord(paper, record, project.project_id);
 		}
 		await IOUtils.remove(PathUtils.join(projectDir(project.project_id), LEGACY_MAP_FILE), { ignoreAbsent: true });
 		project.annotations = null;

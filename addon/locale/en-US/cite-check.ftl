@@ -156,7 +156,7 @@ cite-check-pref-mcp-enabled =
     .label = Turn on the MCP server
 cite-check-pref-mcp-write =
     .label = Allow agents to write to Zotero (create projects, import items, attach PDFs, write annotations)
-cite-check-pref-mcp-help = The address only works on this computer. Agents connect through the stdio bridge, which signs every request with the token; the token is stored in the agents’ configuration but never sent. Without write access, agents only reach the projects you open to them (a switch in each project’s Citation Check section; listed below), can read them and submit results, and cannot search your library. With write access they reach every check project and can search the library, create projects and items, attach PDFs and write annotations. Human verdicts are only ever yours, in Zotero.
+cite-check-pref-mcp-help = The address only works on this computer. Agents connect through the stdio bridge, which signs every request with the token. The bridge reads the token from a file in Zotero’s data directory: the configuration you copy contains only that file’s path, and the token itself is never sent. Without write access, agents only reach the projects you open to them (a switch in each project’s Citation Check section; listed below), can read them and submit results, and cannot search your library. With write access they reach every check project and can search the library, create projects and items, attach PDFs and write annotations. Human verdicts are only ever yours, in Zotero.
 cite-check-pref-mcp-bearer =
     .label = Also accept the token over plain HTTP (for agents without stdio; the token and paper text then appear in Zotero’s debug output)
 cite-check-pref-mcp-http-off = Turn on plain HTTP above to copy this configuration
@@ -176,8 +176,8 @@ cite-check-pref-mcp-copy-stdio =
 cite-check-pref-mcp-renew =
     .label = Renew Token…
 cite-check-pref-mcp-copied = Copied to the clipboard
-cite-check-pref-mcp-renewed = New token created: agents configured before need the new configuration
-cite-check-confirm-renew-token = With a new token, every agent configured before needs the new configuration to connect. Go on?
+cite-check-pref-mcp-renewed = New token created. Agents set up with the bridge keep working; a plain HTTP configuration needs to be copied again.
+cite-check-confirm-renew-token = Create a new token? Agents set up with the bridge read it from the token file and keep working; a plain HTTP configuration has to be copied again.
 cite-check-error-agent-busy = An agent is working on this project; wait until it has finished.
 cite-check-agent-running = An agent is working on this project: { $kind ->
     [import] looking up and importing references
@@ -208,3 +208,7 @@ cite-check-evidence-claim = Claim:
 cite-check-evidence-reason = Reason:
 cite-check-evidence-note = Your note:
 cite-check-evidence-open = Show in the Paper
+cite-check-migrated-evidence = Cite Check removed the paper’s text (title, citing sentences, analysis) from { $count } evidence highlights in cited PDFs that an earlier version wrote. PDFs you exported or shared with their annotations before may still contain it.
+cite-check-withdraw-failed = The paper’s text could not be removed from { $count } project folders (see below). Remove text/citing.json there yourself, or delete those folders.
+    
+    { $folders }

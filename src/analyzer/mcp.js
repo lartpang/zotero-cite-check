@@ -80,19 +80,31 @@ const sha256 = bytes => new Uint8Array(createHash('sha256').update(bytes).digest
 
 /**
  * `node cite-check.mjs mcp --zotero [url]`: a stdio MCP server that forwards every message to the MCP server inside
- * Zotero, for agents that speak stdio. The token comes from the environment variable CITE_CHECK_TOKEN and is never
- * sent: each request carries an HMAC signature of its body instead (src/lib/security.js). Only Zotero's endpoint on
+ * Zotero, for agents that speak stdio. The token comes from the token file Zotero writes (--token-file; or the
+ * variable CITE_CHECK_TOKEN) and is never sent: each request carries an HMAC signature of its body instead (src/lib/security.js). Only Zotero's endpoint on
  * this computer is accepted as the target, and redirects are not followed.
  */
-export function bridge(url = 'http://127.0.0.1:23119/cite-check/mcp') {
+export function bridge(url = 'http://127.0.0.1:23119/cite-check/mcp', { tokenFile = null } = {}) {
 	const target = checkBridgeTarget(url);
 	if (!target.ok) {
 		process.stderr.write(`cite-check bridge: refusing ${url}: ${target.reason}\n`);
 		process.exitCode = 2;
 		return Promise.resolve();
 	}
-	const token = process.env.CITE_CHECK_TOKEN || '';
-	if (!token) process.stderr.write('cite-check bridge: CITE_CHECK_TOKEN is not set; copy the configuration from the Cite Check settings\n');
+	// The token file (written by Zotero) is read for every request, so a renewed token works at once; the variable
+	// CITE_CHECK_TOKEN is for configurations of earlier versions.
+	const readToken = () => {
+		if (tokenFile) {
+			try {
+				return readFileSync(tokenFile, 'utf8').trim();
+			}
+			catch {
+				return '';
+			}
+		}
+		return process.env.CITE_CHECK_TOKEN || '';
+	};
+	if (!readToken()) process.stderr.write(`cite-check bridge: no token (${tokenFile ? `cannot read ${tokenFile}` : 'CITE_CHECK_TOKEN is not set'}); copy the configuration from the Cite Check settings\n`);
 	const send = msg => process.stdout.write(JSON.stringify(msg) + '\n');
 	const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 	const pending = new Set();
@@ -112,7 +124,7 @@ export function bridge(url = 'http://127.0.0.1:23119/cite-check/mcp') {
 			headers: {
 				'Content-Type': SIGNED_CONTENT_TYPE,
 				Accept: 'application/json',
-				[SIGNATURE_HEADER]: signRequest(sha256, token, line, { nonce: randomBytes(16).toString('hex') }),
+				[SIGNATURE_HEADER]: signRequest(sha256, readToken(), line, { nonce: randomBytes(16).toString('hex') }),
 			},
 			body: line,
 		})

@@ -9,9 +9,11 @@ import {
 } from './commands.js';
 import { createReaderHook } from './ui/reader-hook.js';
 import { PREF_PREFIX } from './constants.js';
-import { migrateProjects } from './zotero/record.js';
+import { cleanEvidenceComments, migrateProjects } from './zotero/record.js';
+import { evidenceComment } from './lib/annotate.js';
+import { resultLabels } from './zotero/language.js';
 import { agentSettings, exportCitingText, installBridge, withdrawCitingTexts } from './zotero/export.js';
-import { agentProjects, allowProjectForAgents, mcpClientConfig, mcpEnabled, mcpToken, mcpURL, mcpWriteAllowed, projectAllowedForAgents, registerMCPEndpoint } from './zotero/mcp-host.js';
+import { agentProjects, allowProjectForAgents, ensureTokenFile, mcpClientConfig, mcpEnabled, mcpToken, mcpURL, mcpWriteAllowed, projectAllowedForAgents, registerMCPEndpoint } from './zotero/mcp-host.js';
 import { mineruCommand, mineruHome, mineruSkillPath } from './zotero/ocr.js';
 import { MINERU_SUPPORTED } from './lib/mineru.js';
 import { registerMenus } from './menus.js';
@@ -150,7 +152,11 @@ export function createAddon() {
 			// "Give agents the full text of the paper" turned off (now, or while Cite Check was not running): take the
 			// paper's text out of every project folder, not only the next one exported.
 			const withdraw = () => {
-				if (!exportCitingText()) withdrawCitingTexts().catch(e => Zotero.logError(e));
+				if (!exportCitingText()) {
+					withdrawCitingTexts().then(({ failed }) => {
+						if (failed.length) addon.alert('cite-check-withdraw-failed', { count: failed.length, folders: failed.join('\n') });
+					}).catch(e => Zotero.logError(e));
+				}
 			};
 			const citingObserver = Zotero.Prefs.registerObserver(`${PREF_PREFIX}.exportCitingText`, withdraw, true);
 			cleanups.push(() => Zotero.Prefs.unregisterObserver(citingObserver));
@@ -163,13 +169,19 @@ export function createAddon() {
 			for (const old of ['annotationMapSecret', 'annotationMapsSigned', 'humanVerdictsSigned']) Zotero.Prefs.clear(`${PREF_PREFIX}.${old}`, true);
 
 			readerHook = createReaderHook(addon, actions);
-			// Once after updating from a version before 0.16: each project's results, human verdicts and last
-			// write-back move into its check record under the paper.
-			if (!Zotero.Prefs.get(`${PREF_PREFIX}.recordMigrated`, true)) {
-				migrateProjects().then(() => {
-					Zotero.Prefs.set(`${PREF_PREFIX}.recordMigrated`, true, true);
-					return readerHook?.reload();
-				}).catch(e => Zotero.logError(e));
+			// After updating: projects of older versions move to check records (only those written back before; see
+			// migrateProjects), and old evidence comments lose the paper's text. Both steps can run again safely.
+			const MIGRATION = 2;
+			if ((Zotero.Prefs.get(`${PREF_PREFIX}.migrationLevel`, true) || 0) < MIGRATION) {
+				(async () => {
+					await migrateProjects();
+					const L = resultLabels();
+					const cleaned = await cleanEvidenceComments(uses => evidenceComment(uses, L), L.evidenceBare);
+					Zotero.Prefs.set(`${PREF_PREFIX}.migrationLevel`, MIGRATION, true);
+					Zotero.Prefs.clear(`${PREF_PREFIX}.recordMigrated`, true);
+					await readerHook?.reload();
+					if (cleaned) addon.alert('cite-check-migrated-evidence', { count: cleaned });
+				})().catch(e => Zotero.logError(e));
 			}
 			cleanups.push(() => {
 				readerHook.destroy();
@@ -266,7 +278,15 @@ export function createAddon() {
 			}
 			if (!path || !PathUtils.isAbsolute(path)) return { ok: false, reason: 'bridge', error: `not an absolute path: ${path}` };
 			bridgePath = path;
-			const config = mcpClientConfig(path);
+			let tokenFile;
+			try {
+				tokenFile = await ensureTokenFile();
+			}
+			catch (e) {
+				Zotero.logError(e);
+				return { ok: false, reason: 'bridge', error: e?.message || String(e) };
+			}
+			const config = mcpClientConfig(path, tokenFile);
 			if (kind === 'json' && !config.json) return { ok: false, reason: 'http-off' };
 			const text = kind === 'claude' ? config.claude : JSON.stringify(kind === 'stdio' ? config.stdio : config.json, null, 2);
 			Zotero.Utilities.Internal.copyTextToClipboard(text);
@@ -300,6 +320,7 @@ export function createAddon() {
 		renewMCPToken() {
 			if (!Services.prompt.confirm(Zotero.getMainWindow(), 'Cite Check', addon.str('cite-check-confirm-renew-token'))) return false;
 			mcpToken({ renew: true });
+			ensureTokenFile().catch(e => Zotero.logError(e));
 			return true;
 		},
 
