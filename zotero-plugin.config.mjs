@@ -1,6 +1,6 @@
 // zotero-plugin-scaffold configuration: one toolchain for development, tests in Zotero and release builds.
 //   npm start            separate Zotero (profile and library in .scaffold/), plugin installed from source, hot reload
-//   npm run build        build/cite-check.xpi + build/update.json
+//   npm run build        build/cite-check.xpi + build/update.json (a published GitHub release builds and attaches them)
 //   npm run test:zotero  mocha specs in test/zotero/ run inside a real Zotero
 //
 // Local settings (ZOTERO_PLUGIN_ZOTERO_BIN_PATH, ...) live in .local/.env (git-ignored, see .local.env.example).
@@ -20,7 +20,10 @@ export default defineConfig({
 	id: ADDON_ID,
 	namespace: 'cite-check',
 	xpiName: 'cite-check',
-	updateURL: 'https://github.com/{{owner}}/{{repo}}/releases/download/release/{{updateJson}}',
+	// Releases (.github/workflows/release.yml) carry cite-check.xpi and update.json. Installed builds check the
+	// update.json of the latest release, so publishing a newer release makes Zotero offer the update; each version's
+	// entry points at the XPI of its own release.
+	updateURL: 'https://github.com/{{owner}}/{{repo}}/releases/latest/download/{{updateJson}}',
 	xpiDownloadLink: 'https://github.com/{{owner}}/{{repo}}/releases/download/v{{version}}/{{xpiName}}.xpi',
 
 	build: {

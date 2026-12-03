@@ -1,0 +1,101 @@
+# Builds the add-on when a GitHub release is published and attaches cite-check.xpi and update.json to that
+# release. Installed builds check .../releases/latest/download/update.json, so publishing a newer (non-pre-release)
+# release makes Zotero offer the update; the README's install link (.../releases/latest) finds cite-check.xpi there.
+#
+# Usage: create a release whose tag is a semantic version with a leading "v" (v1.2.3). The tag sets the add-on
+# version, so package.json does not have to be bumped by hand. Pre-release suffixes (-beta.1) are rejected because
+# Zotero expects plain dotted add-on versions.
+# "Run workflow" (workflow_dispatch) rebuilds and re-uploads the assets of an existing release.
+
+name: Release XPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build (e.g. v0.16.2)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check the tag
+        id: version
+        run: |
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Release tag '$TAG' is not a semantic version like v1.2.3"
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          # package.json requires Node 22.8+ (the scaffold config reads .env files with process.loadEnvFile).
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Set the add-on version from the tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.VERSION;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Build
+        # npm run sets npm_package_version, which the bundled cite-check.mjs reports as its version.
+        run: npm run build
+
+      - name: Check the package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test -f build/cite-check.xpi
+          test -f build/update.json
+          node -e '
+            const { execSync } = require("child_process");
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            const repo = process.env.GITHUB_REPOSITORY;
+            const manifest = JSON.parse(execSync("unzip -p build/cite-check.xpi manifest.json"));
+            const update = JSON.parse(fs.readFileSync("build/update.json", "utf8"));
+            const entry = Object.values(update.addons)[0].updates[0];
+            const fail = (msg) => { console.error(`::error::${msg}`); process.exit(1); };
+            if (manifest.version !== v) fail(`manifest version ${manifest.version} is not ${v}`);
+            const wantUpdate = `https://github.com/${repo}/releases/latest/download/update.json`;
+            if (manifest.applications.zotero.update_url !== wantUpdate) fail(`update_url is ${manifest.applications.zotero.update_url}`);
+            if (entry.version !== v) fail(`update.json version ${entry.version} is not ${v}`);
+            const wantLink = `https://github.com/${repo}/releases/download/v${v}/cite-check.xpi`;
+            if (entry.update_link !== wantLink) fail(`update_link is ${entry.update_link}`);
+            console.log(JSON.stringify(update, null, 2));
+          '
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" build/cite-check.xpi build/update.json --clobber --repo "$GITHUB_REPOSITORY"
