@@ -153,9 +153,12 @@ export function withoutLinks(text, max = Infinity) {
 		.slice(0, max);
 }
 
-/** Text with every web address in it reduced to its public form (or "<link removed>"). */
-export function redactURLs(text) {
-	return String(text ?? '').replace(/https?:\/\/[^\s"'<>)]+/g, m => publicURL(m).url || '<link removed>');
+/**
+ * Text with every web address in it reduced to its public form; a link with credentials is replaced by what
+ * `onPrivate` returns for it (by default "<link removed>").
+ */
+export function redactURLs(text, onPrivate = () => '<link removed>') {
+	return String(text ?? '').replace(/https?:\/\/[^\s"'<>)]+/g, m => publicURL(m).url || onPrivate(m));
 }
 
 /**

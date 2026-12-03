@@ -175,3 +175,23 @@ export function noteBody(model, fmt, L = outputLabels('zh')) {
 	}
 	return parts.join('\n');
 }
+
+const EVIDENCE_PREFIX = /^Cite Check · (?:证据|Evidence)(?![A-Za-z])/;
+const CURRENT_EVIDENCE = /^Cite Check · (?:证据(?: · \d+ 处引用用到这段原文(?: · [^\n]+)?)?|Evidence(?: · \d+ citations? uses? this passage(?: · [^\n]+)?)?)(?:\n\n[（(][^\n]*MinerU OCR[^\n]*[)）])?$/;
+
+/**
+ * An evidence comment written before 0.16 (it carried the paper's title, sentences, claims, reasons and notes), and
+ * what it becomes: the number of citations and the verdict, nothing of the paper; an OCR line stays. null when the
+ * comment is not one of those (already current, or not an evidence comment at all).
+ * @param {string} comment
+ * @param {string} color the highlight's colour (it encodes the verdict)
+ * @param {ReturnType<typeof outputLabels>} [L]
+ */
+export function currentEvidenceComment(comment, color, L = outputLabels('zh')) {
+	const c = String(comment || '');
+	if (!EVIDENCE_PREFIX.test(c) || CURRENT_EVIDENCE.test(c)) return null;
+	const count = Number((/中 (\d+) 处引用/.exec(c) || /· (\d+) citations? in /.exec(c) || [])[1]) || 0;
+	const verdict = Object.keys(VERDICT_COLORS).find(v => VERDICT_COLORS[v] === String(color || '').toLowerCase()) || null;
+	const ocr = /\n\n[（(][^\n]*MinerU OCR[^\n]*[)）]$/.exec(c);
+	return (count ? L.evidenceHead(count, verdict ? L.verdictName(verdict) : '') : L.evidenceBare) + (ocr ? ocr[0] : '');
+}

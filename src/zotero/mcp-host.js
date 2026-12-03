@@ -28,6 +28,7 @@ import { isPrivateURL, publicURL, redactURLs, SIGNATURE_HEADER, SIGNED_CONTENT_T
 import { attachPDFFromPrivateURL, scrubURLField } from './web.js';
 import { randomHex, sha256 } from './crypto.js';
 import { projectResults } from './record.js';
+import { publicReferenceText } from '../lib/match.js';
 
 export const MCP_PATH = '/cite-check/mcp';
 /** The running plugin (batches, job lock, reader hook, section refresh); set when the endpoint is registered. */
@@ -65,20 +66,37 @@ export function mcpTokenFile() {
 async function writeTokenFile(token) {
 	const path = mcpTokenFile();
 	await IOUtils.writeUTF8(path, `${token}\n`, { tmpPath: `${path}.tmp` });
+	await protectTokenFile(path);
+}
+
+/**
+ * The token file must be readable by this user only (macOS, Linux: mode 600). The actual mode is checked, not only
+ * set: a file restored from a backup or created by hand may be wider. When it cannot be made private, it is an error.
+ * Windows keeps access in ACLs (the data directory is the user's own), not in these bits.
+ */
+async function protectTokenFile(path) {
+	if (Zotero.isWin) return;
+	const open = async () => ((await IOUtils.stat(path)).permissions & 0o077) !== 0;
+	if (!(await open())) return;
 	try {
 		await IOUtils.setPermissions(path, 0o600);
 	}
-	catch {
-		// not on every platform
+	catch (e) {
+		Zotero.logError(e);
 	}
+	if (await open()) throw new Error(`${path} can be read by other users of this computer and could not be made private: check its permissions`);
 }
 
-/** The token file holds the current token (written when the token changes; checked before a configuration is copied). */
+/**
+ * The token file holds the current token and only this user can read it (written when the token changes; checked
+ * before a configuration is copied).
+ */
 export async function ensureTokenFile() {
 	const token = mcpToken();
 	const path = mcpTokenFile();
 	const current = (await IOUtils.exists(path)) ? (await IOUtils.readUTF8(path)).trim() : '';
 	if (current !== token) await writeTokenFile(token);
+	else await protectTokenFile(path);
 	return path;
 }
 
@@ -392,7 +410,7 @@ async function callTool(name, args) {
 				reference_list: (project.references || []).map(r => ({
 					ref: r.ref, status: r.status, title: r.title ?? null, title_guess: r.title_guess ?? null, doi: r.doi ?? null,
 					item_key: r.item_key ?? null, fulltext_status: r.fulltext_status ?? null, fulltext_source: r.fulltext_source ?? null,
-					...(r.status === 'unresolved' || r.status === 'cancelled' ? { entry: redactURLs(r.text ?? ''), reason: r.reason ? redactURLs(r.reason) : null } : {}),
+					...(r.status === 'unresolved' || r.status === 'cancelled' ? { entry: publicReferenceText(r.text ?? ''), reason: r.reason ? redactURLs(r.reason) : null } : {}),
 				})),
 			});
 		}

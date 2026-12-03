@@ -19,8 +19,9 @@ export function normalizeRecord(data, citingAttachment = null) {
 	return {
 		...emptyRecord(citingAttachment),
 		...data,
-		results: Array.isArray(data.results) ? data.results.filter(r => r && typeof r.cite_id === 'string') : [],
-		human: data.human && typeof data.human === 'object' ? data.human : {},
+		// Records of 0.16.0 kept whole result lines: whatever is read goes through the same field list as what is written.
+		results: Array.isArray(data.results) ? data.results.filter(r => r && typeof r.cite_id === 'string').map(agentPart) : [],
+		human: cleanHuman(data.human),
 		annotations: data.annotations && typeof data.annotations === 'object' ? data.annotations : null,
 	};
 }
@@ -106,6 +107,17 @@ export function withHuman(rows, human) {
 		}
 		return out;
 	});
+}
+
+/** The user's verdicts: by cite_id, these fields only. */
+export function cleanHuman(human) {
+	const out = {};
+	if (!human || typeof human !== 'object') return out;
+	for (const [id, h] of Object.entries(human)) {
+		if (!h || typeof h !== 'object' || !h.verdict) continue;
+		out[id] = { input_hash: String(h.input_hash ?? ''), verdict: String(h.verdict).slice(0, 40), note: h.note == null ? null : String(h.note).slice(0, 4000), at: h.at == null ? null : String(h.at).slice(0, 40) };
+	}
+	return out;
 }
 
 /** Human verdicts of an older version, from results.jsonl rows (taken over once, when the record is created). */

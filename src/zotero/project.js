@@ -8,6 +8,32 @@ export function projectsRoot() {
 	return PathUtils.join(Zotero.DataDirectory.dir, 'cite-check');
 }
 
+// Every folder that has held projects (the setting can point elsewhere later), so cleaning up covers them all.
+const ROOTS_PREF = `${PREF_PREFIX}.projectRoots`;
+
+function knownRoots() {
+	try {
+		const list = JSON.parse(String(Zotero.Prefs.get(ROOTS_PREF, true) || '[]'));
+		return Array.isArray(list) ? list.filter(r => typeof r === 'string' && r) : [];
+	}
+	catch {
+		return [];
+	}
+}
+
+/** Remembers a folder that holds projects (the current one at start and on every export). */
+export function rememberRoot(root = projectsRoot()) {
+	const list = knownRoots();
+	if (list.includes(root)) return;
+	list.push(root);
+	Zotero.Prefs.set(ROOTS_PREF, JSON.stringify(list), true);
+}
+
+/** The current folder for projects and every earlier one. */
+export function allProjectRoots() {
+	return [...new Set([projectsRoot(), ...knownRoots()])];
+}
+
 export function projectDir(projectId) {
 	return PathUtils.join(projectsRoot(), projectId);
 }

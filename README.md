@@ -69,7 +69,7 @@ Once a paper has a check project, its item pane shows a "Citation Check" section
 
 The section header has three more buttons: parse again, delete the check project, and open the project folder. Deleting a project removes its highlights, its note, its check record and its folder. The collection and the imported items stay.
 
-Updating from a version before 0.16 moves each project into its check record. A project that was never written back puts nothing into the library: its human verdicts stay on this computer until you write annotations or change a verdict. Older evidence highlights lose the paper's text from their comments, and Cite Check tells you once how many it changed. PDFs you exported or shared with their annotations before may still contain that text.
+Updating from a version before 0.16 moves each project into its check record. A project that was never written back puts nothing into the library: its human verdicts stay on this computer until you write annotations or change a verdict. Older evidence highlights lose the paper's text from their comments. Cite Check looks for them in the whole library at every start, so highlights that sync in later are covered too, and tells you how many it changed. A project written back before gets a record with what that write-back had; verdicts given since stay on this computer until you write back again. PDFs you exported or shared with their annotations before may still contain that text.
 
 The project folder is a local workspace for agents, which Cite Check can rebuild at any time. To continue on another computer, let the paper and its check record sync, then create the check project there again. The results and your verdicts carry over, and nothing has to be checked again. You do not need to sync the project folder.
 
@@ -111,7 +111,8 @@ In Settings → Cite Check you can set:
   - A link that looks like it carries access credentials is not stored at all. Examples are a signed download link, a token in the address, a long key-like part of the path, or a file-sharing link such as Google Drive or Dropbox.
   - Such a link is used once, to download the PDF. It is not passed to Zotero's downloaders, whose debug output records addresses.
   - A DOI or arXiv id is read only from the path of a link, never from what follows `?` or `#`.
-  - In the reference text that agents see and that the annotation note shows, such links are replaced by "<link removed>".
+  - In the reference text that agents see and that the annotation note shows, such links are replaced by "<link removed>". This includes `project.json` in the project folder. A DOI that was in such a link stays, as `doi:…`.
+  - The project folder holds the path of a PDF only where an agent has to run OCR on it, never the path of the paper itself.
   - Some public pages with long IDs in their address are treated the same way. The item is then created without the link.
   - Web addresses in the reference text are left out of the Crossref and OpenAlex queries.
 - **Scans**: MinerU runs only on this computer. Agents must not use MinerU's remote parsing without your consent: `--remote` uploads the file to mineru.net.
@@ -119,7 +120,9 @@ In Settings → Cite Check you can set:
   - The setting controls what Cite Check hands out: the text in the project folders and the `read_citing_page` tool. It cannot stop an agent that may read other files on your computer from opening the PDF in Zotero's storage.
   - It cannot recall what an agent has already sent to its model service.
 - **MCP server**: It only works on this computer, and requests from web pages are refused.
-  - Agents connect through the stdio bridge in `cite-check.mjs`, which signs every request with the token. The configuration names the bridge by its full path. It can be copied only after the bridge is installed. The bridge reads the token from a file in Zotero's data directory that only you can read. The command and the configuration you copy contain only that file's path, never the token, so the token does not end up in your clipboard, your shell history or the agent's configuration. Renewing the token needs no new configuration. The token itself is never sent. A signature cannot be reused, and Zotero's debug output records neither the token nor the paper text the server returns.
+  - Agents connect through the stdio bridge in `cite-check.mjs`, which signs every request with the token. The configuration names the bridge by its full path. It can be copied only after the bridge is installed. The bridge reads the token from a file in Zotero's data directory that only you can read. The command and the configuration you copy contain only that file's path, never the token, so the token does not end up in your clipboard, your shell history or the agent's configuration. Renewing the token needs no new configuration. The token itself is never sent.
+  - The token file must be readable by you only. Cite Check checks this and refuses to copy a configuration while it is not.
+  - If you copied a command that contained the token (versions before 0.16.1), renew the token once in the settings. Updating does not do that for you. A signature cannot be reused, and Zotero's debug output records neither the token nor the paper text the server returns.
   - Without write access, agents reach only the projects you open to them. A switch in the project's Citation Check section opens a project, and Settings lists the open projects, each with a button to close it again. Agents can read these projects and submit results, but cannot search your library.
   - With write access they reach every check project and can search the library.
   - Access is shared by every agent configured with the token.

@@ -206,6 +206,7 @@ cite-check-evidence-reason = 理由：
 cite-check-evidence-note = 人工备注：
 cite-check-evidence-open = 在论文中查看
 cite-check-migrated-evidence = Cite Check 已从旧版本写入被引 PDF 的 { $count } 条证据高亮中删去论文的文字（标题、引用句、分析）。此前带批注导出或分享过的 PDF 里可能仍有这些内容。
-cite-check-withdraw-failed = 有 { $count } 个项目文件夹里的论文全文没能删除（见下）。请手动删除其中的 text/citing.json，或删除这些文件夹。
+cite-check-withdraw-failed = 有 { $count } 个项目文件夹里的论文全文没能删除或没法检查（见下；暂时不在的文件夹，例如未连接的磁盘，每次启动都会再试）。请手动删除其中的 text/citing.json，或删除这些文件夹。
     
     { $folders }
+cite-check-pref-mcp-token-failed = 令牌文件不是仅你可读，所以没有复制任何配置：{ $error }

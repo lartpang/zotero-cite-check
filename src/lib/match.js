@@ -11,6 +11,8 @@ import { guessTitles } from './openalex.js';
  * @property {number} [score]
  */
 
+import { redactURLs } from './security.js';
+
 const DOI_RE = /\b10\.\d{4,9}\/[^\s"<>]+/i;
 const ARXIV_NEW = String.raw`\d{4}\.\d{4,5}`;
 const ARXIV_OLD = String.raw`[a-z][a-z-]*(?:\.[A-Z]{2})?\/\d{7}`;
@@ -18,9 +20,10 @@ const ARXIV_PREFIX_RE = new RegExp(String.raw`arxiv\s*:\s*((?:${ARXIV_NEW})|(?:$
 const ARXIV_URL_RE = new RegExp(String.raw`arxiv\.org\/(?:abs|pdf)\/((?:${ARXIV_NEW})|(?:${ARXIV_OLD}))(?:v\d+)?`, 'i');
 const ARXIV_DOI_RE = new RegExp(String.raw`^10\.48550\/arxiv\.((?:${ARXIV_NEW})|(?:${ARXIV_OLD}))$`, 'i');
 
-/** Remove punctuation that ends a sentence rather than a DOI. */
+/** Remove punctuation that ends a sentence rather than a DOI, and what a link adds after it (?query, #fragment). */
 function cleanDoi(raw) {
-	let doi = raw;
+	// "doi.org/10.1/x?token=…" without a protocol, "10.1/x#page=2": a query or fragment is the link's, not the DOI's.
+	let doi = raw.replace(/[?#].*$/, '');
 	for (;;) {
 		const before = doi;
 		doi = doi.replace(/[.,;:'"”’>\]}]+$/u, '');
@@ -244,4 +247,18 @@ export function parseCrossrefWorks(json) {
 		});
 	}
 	return out;
+}
+
+/**
+ * A reference entry as it may be stored and shown (project files agents read, the annotation note, MCP answers):
+ * links that carry access credentials are removed, and a DOI or arXiv id that was in such a link is kept on its own
+ * ("doi:10.1/x"), so the entry can still be looked up.
+ */
+export function publicReferenceText(text) {
+	return redactURLs(text, (url) => {
+		const ids = extractIdentifiers(url);
+		if (ids.doi) return `doi:${ids.doi}`;
+		if (ids.arxiv) return `arXiv:${ids.arxiv}`;
+		return '<link removed>';
+	});
 }

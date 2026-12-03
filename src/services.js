@@ -7,7 +7,6 @@ import { checkReadable, fetchFulltext, pdfOf } from './zotero/fulltext.js';
 import { citingAttachment, ensureCollectionPath, loadProject, saveProject } from './zotero/project.js';
 import { mineruParseCommand } from './zotero/ocr.js';
 import { readDocument } from './zotero/sdt.js';
-import { exportCitingText } from './zotero/export.js';
 
 /** A step that cannot go on; `code` names the reason (localized by the UI, returned as is to agents). */
 export class StepError extends Error {
@@ -68,8 +67,8 @@ export async function prepareProject(selected, path) {
 		libraryID,
 		citingItem: paper.key,
 		citingAttachment: attachment.key,
-		// The PDF's path only when agents may read the paper (project.json is in the folder agents read).
-		citingPdf: pdf && exportCitingText() ? pdf.path : null,
+		// Not the paper's file path: agents read its text, never the file (project.json is in the folder they read).
+		citingPdf: null,
 		shortTitle,
 		collectionPath: path,
 		collectionKey: collection.key,
@@ -126,8 +125,9 @@ export async function fetchFulltextFor(project, { onProgress, showWindow = true 
 		const pdf = item ? await pdfOf(item) : null;
 		const check = item && readable.get(item.id);
 		ref.attachment_key = pdf ? pdf.attachmentKey : null;
-		ref.pdf = pdf ? pdf.path : null;
 		ref.fulltext_status = !item ? null : !pdf ? 'missing' : (check?.status || 'ok');
+		// A PDF's path only where an agent has to run OCR on it (project.json is in the folder agents read).
+		ref.pdf = pdf && ref.fulltext_status === 'scanned' ? pdf.path : null;
 		ref.fulltext_source = ref.fulltext_status === 'ok' ? (check?.source || 'pdf') : null;
 		ref.fulltext = ref.fulltext_status === 'ok';
 	}

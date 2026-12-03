@@ -80,7 +80,7 @@ import { agentCommand, AGENTS, agentFiles } from '../lib/agents.js';
 import { instructions, migrateResultIds, parseJSONL, summarize, toJSONL, TOOL_FILE } from '../lib/analysis.js';
 import { buildManifest, CITATIONS_FILE, hashString, pageTexts, TEXT_DIR, textFile } from '../lib/manifest.js';
 import { pdfOf, readFulltext } from './fulltext.js';
-import { projectDir, projectsRoot, saveProject } from './project.js';
+import { allProjectRoots, projectDir, projectsRoot, rememberRoot, saveProject } from './project.js';
 import { readDocument } from './sdt.js';
 import { resultLanguage } from './language.js';
 import { mineruParseCommand, mineruSkillPath } from './ocr.js';
@@ -125,26 +125,6 @@ async function removeStaleTexts(dir, written, previous, citingAttachment) {
 	}
 }
 
-// Every folder that has held projects (the setting can point elsewhere later): withdrawing covers them all.
-const ROOTS_PREF = `${PREF_PREFIX}.projectRoots`;
-
-function knownRoots() {
-	try {
-		const list = JSON.parse(String(Zotero.Prefs.get(ROOTS_PREF, true) || '[]'));
-		return Array.isArray(list) ? list.filter(r => typeof r === 'string' && r) : [];
-	}
-	catch {
-		return [];
-	}
-}
-
-function rememberRoot(root) {
-	const list = knownRoots();
-	if (list.includes(root)) return;
-	list.push(root);
-	Zotero.Prefs.set(ROOTS_PREF, JSON.stringify(list), true);
-}
-
 /** Takes the paper's text out of one project folder: text/citing.json, and the PDF's path in manifest and project. */
 async function withdrawIn(dir) {
 	let removed = 0;
@@ -178,14 +158,20 @@ async function withdrawIn(dir) {
  * Takes the citing paper's text out of every project folder (the user turned off giving it to agents), in every
  * folder that has held projects: text/citing.json, and the PDF's path in manifest.json and project.json. Runs when the
  * setting is turned off and at startup while it is off; an export running at that moment checks again when it ends.
- * @returns {Promise<{ withdrawn: number, failed: string[] }>} failed: project folders that still hold the text
+ * @returns {Promise<{ withdrawn: number, failed: string[], unavailable: string[] }>} failed: project folders that still
+ *   hold the text; unavailable: folders for projects that could not be reached
  */
 export async function withdrawCitingTexts() {
-	const out = { withdrawn: 0, failed: [] };
-	for (const root of [...new Set([projectsRoot(), ...knownRoots()])]) {
+	const out = { withdrawn: 0, failed: [], unavailable: [] };
+	for (const root of allProjectRoots()) {
 		let dirs = [];
 		try {
-			if (!(await IOUtils.exists(root))) continue;
+			// A folder that is not there now (an unmounted disk, a moved folder) cannot be checked: it is reported, and
+			// tried again at every start while the setting is off.
+			if (!(await IOUtils.exists(root))) {
+				out.unavailable.push(root);
+				continue;
+			}
 			dirs = await IOUtils.getChildren(root);
 		}
 		catch (e) {
@@ -232,7 +218,8 @@ export async function exportProject(project, { onProgress } = {}) {
 	const manifestPath = PathUtils.join(dir, 'manifest.json');
 	const previousManifest = (await IOUtils.exists(manifestPath)) ? await IOUtils.readJSON(manifestPath).catch(() => null) : null;
 	const citingText = exportCitingText();
-	project.citing_pdf = citingText ? (await citing.getFilePathAsync()) || null : null;
+	// The paper's file path is never written for agents (they read its text); a scan gets its OCR command elsewhere.
+	project.citing_pdf = null;
 	const written = new Set();
 	if (citingText) {
 		await writeJSON(dir, textFile('citing'), { attachment_key: citing.key, item_key: project.citing_item, pages: pageTexts(pages) });
@@ -262,6 +249,8 @@ export async function exportProject(project, { onProgress } = {}) {
 			}
 		}
 		ref.fulltext = ref.fulltext_status === 'ok';
+		// A PDF's path only where an agent has to run OCR on it: paths carry user names, folder and file names.
+		if (ref.fulltext_status !== 'scanned') ref.pdf = null;
 		onProgress?.({ done: ++done, total: linked.length });
 	}
 

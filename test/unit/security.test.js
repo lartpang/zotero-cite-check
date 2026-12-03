@@ -145,3 +145,14 @@ test('links with credentials are recognised beyond known parameter names', async
 		assert.ok(!isPrivateURL(u), u);
 	}
 });
+
+test('reference text kept for agents and notes: private links go, a DOI in them stays; DOIs end before ? and #', async () => {
+	const { extractIdentifiers, publicReferenceText } = await import('../../src/lib/match.js');
+	for (const t of ['doi.org/10.9999/sample?token=FAKE_MARKER', 'dx.doi.org/10.9999/sample#frag', 'DOI: 10.9999/sample?x=1', 'https://pub.example.org/doi/pdf/10.9999/sample?token=SECRET&sig=abc']) {
+		assert.equal(extractIdentifiers(t).doi, '10.9999/sample', t);
+	}
+	assert.equal(extractIdentifiers('10.1145/3290605.3300233.').doi, '10.1145/3290605.3300233');
+	const text = publicReferenceText('A. B. Title. https://pub.example.org/doi/pdf/10.1145/123.456?token=SECRETabc https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view https://acl.org/p, 2020.');
+	assert.equal(text, 'A. B. Title. doi:10.1145/123.456 <link removed> https://acl.org/p, 2020.');
+	assert.equal(extractIdentifiers(text).doi, '10.1145/123.456', 'still found by a lookup');
+});

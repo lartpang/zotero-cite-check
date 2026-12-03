@@ -87,6 +87,10 @@ describe('full text check and export for the analyzer', function () {
 		assert.equal(citations[0].attachment_key, readable.attachment.key);
 		assert.lengthOf(citations[0].rects, 1);
 		assert.deepEqual(manifest.references.slice(0, 3).map(r => r.fulltext_status), ['ok', 'scanned', 'missing']);
+		// A PDF's path only where OCR needs it; never the paper's own.
+		assert.isNull(manifest.references[0].pdf);
+		assert.isString(manifest.references[1].pdf);
+		assert.isNull(manifest.citing_pdf);
 		assert.equal(manifest.references[3].fulltext_status, 'not-in-library');
 		assert.includeMembers(manifest.uncited, ['4', '9']);
 

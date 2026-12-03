@@ -1,7 +1,7 @@
 // The "import references" batch of one project: runs the lookups in parallel, feeds the progress window, supports
 // cancel / retry / a DOI typed by the user, and writes the outcome into project.json after every run.
 import { createBatchState, rowFromEntry, rowFromReference } from './lib/batch-state.js';
-import { extractIdentifiers, isConvincingMatch } from './lib/match.js';
+import { extractIdentifiers, isConvincingMatch, publicReferenceText } from './lib/match.js';
 import { REVIEW_TAG } from './lib/reference-item.js';
 import { guessTitles } from './lib/openalex.js';
 import { mergeReferences } from './lib/project-model.js';
@@ -25,7 +25,8 @@ export function referencesFromRows(rows, entriesByKey, previous = []) {
 			ref: row.key,
 			label: row.label,
 			index: row.index,
-			text: row.text,
+			// project.json is in the folder agents read: the entry without links that carry credentials.
+			text: publicReferenceText(row.text),
 			title_guess: row.titleGuess ?? null,
 			status: row.status,
 			item_key: row.itemKey,

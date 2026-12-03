@@ -14,12 +14,12 @@ import {
 } from '../lib/annotate.js';
 import { CITATIONS_FILE } from '../lib/manifest.js';
 import { agentPart, noteAnnotationRefs } from '../lib/record.js';
-import { redactURLs } from '../lib/security.js';
 import { projectDir, saveProject } from './project.js';
-import { paperOfProject, projectResults, readRecord, recordItem, saveRecord } from './record.js';
+import { forgetWaitingHuman, paperOfProject, projectResults, readRecord, recordItem, saveRecord } from './record.js';
 import { readDocument } from './sdt.js';
 import { resultLabels } from './language.js';
 import { parseJSONL } from '../lib/analysis.js';
+import { publicReferenceText } from '../lib/match.js';
 
 /** annotations.json of versions before 0.16 (its content moved into the record); removed when found. */
 export const LEGACY_MAP_FILE = 'annotations.json';
@@ -220,7 +220,7 @@ async function replaceAnnotations(project, { onProgress } = {}) {
 			const ref = refsByKey.get(String(c.ref)) || {};
 			const item = c.item_key ? Zotero.Items.getByLibraryAndKey(libraryID, c.item_key) : null;
 			const attachment = c.attachment_key ? Zotero.Items.getByLibraryAndKey(libraryID, c.attachment_key) : null;
-			const entry = { ref: c.ref, result: e.result, item, evidence: [], label: redactURLs(ref.text || ref.title || '') };
+			const entry = { ref: c.ref, result: e.result, item, evidence: [], label: publicReferenceText(ref.text || ref.title || '') };
 			place.entries.push(entry);
 			map.by_cite[c.cite_id] = { citing: citingRef ? citingRef.annotation.key : null, evidence: [], attachment_key: c.attachment_key || null };
 			if (!e.result || !attachment) continue;
@@ -335,7 +335,7 @@ export function clearAnnotations(project) {
 		}
 		if (item && record.annotations) {
 			record.annotations = null;
-			await saveRecord(paper, record, project.project_id);
+			await saveRecord(paper, record);
 		}
 		await IOUtils.remove(PathUtils.join(projectDir(project.project_id), LEGACY_MAP_FILE), { ignoreAbsent: true });
 		project.annotations = null;
@@ -348,5 +348,6 @@ export function removeRecord(project) {
 	return serialized(project.project_id, async () => {
 		const item = recordItem(paperOfProject(project));
 		if (item) await item.eraseTx();
+		forgetWaitingHuman(project.project_id);
 	});
 }

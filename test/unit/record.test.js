@@ -75,3 +75,13 @@ test('the record keeps only the result fields it names', () => {
 	});
 	assert.deepEqual(kept, { cite_id: 'a', ref: '3', input_hash: 'h', verdict: '支持', claim: 'c', reason: 'r', wrong_reference: true, evidence: [{ attachment_key: 'K', page: 2, quote: 'q', matched: true }] });
 });
+
+test('reading a record of 0.16.0 drops fields a record does not keep', () => {
+	const r = normalizeRecord({
+		format: 'cite-check-record', version: 1,
+		results: [{ cite_id: 'a', verdict: '支持', local_path: '/Users/x/p.pdf', debug: { headers: { authorization: 'x' } }, evidence: [{ page: 1, quote: 'q', matched: true, file: '/Users/x' }] }],
+		human: { a: { input_hash: 'h', verdict: '不支持', note: 'n', at: 't', extra: '/Users/x' }, b: { note: 'no verdict' } },
+	});
+	assert.deepEqual(r.results, [{ cite_id: 'a', verdict: '支持', evidence: [{ attachment_key: null, page: 1, quote: 'q', matched: true }] }]);
+	assert.deepEqual(r.human, { a: { input_hash: 'h', verdict: '不支持', note: 'n', at: 't' } });
+});

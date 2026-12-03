@@ -209,6 +209,7 @@ cite-check-evidence-reason = Reason:
 cite-check-evidence-note = Your note:
 cite-check-evidence-open = Show in the Paper
 cite-check-migrated-evidence = Cite Check removed the paper’s text (title, citing sentences, analysis) from { $count } evidence highlights in cited PDFs that an earlier version wrote. PDFs you exported or shared with their annotations before may still contain it.
-cite-check-withdraw-failed = The paper’s text could not be removed from { $count } project folders (see below). Remove text/citing.json there yourself, or delete those folders.
+cite-check-withdraw-failed = The paper’s text could not be removed from, or checked in, { $count } project folders (see below; a folder that is not there now, e.g. on a disk that is not connected, is tried again at every start). Remove text/citing.json there yourself, or delete those folders.
     
     { $folders }
+cite-check-pref-mcp-token-failed = The token file is not private, so nothing was copied: { $error }

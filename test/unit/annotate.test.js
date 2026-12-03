@@ -79,3 +79,16 @@ test('a possibly wrong reference is flagged in the comments and listed first in 
 	assert.match(html, /需要关注：<\/strong>\[26\] 疑似引错文献（第 6 页）/);
 	assert.match(html, /⚠ 疑似引错文献：<\/strong>MacArthur/);
 });
+
+test('an evidence comment of an older version becomes the current one: count and verdict, OCR line kept', async () => {
+	const { currentEvidenceComment } = await import('../../src/lib/annotate.js');
+	const { outputLabels } = await import('../../src/lib/labels.js');
+	const zh = outputLabels('zh');
+	const old = 'Cite Check · 证据 · 《MAMITA》中 2 处引用用到这段原文\n\n1. 第 2 页 [13]：“x”\n理由：y\n\n（扫描版：文字来自 MinerU OCR，高亮位置为估算）';
+	assert.equal(currentEvidenceComment(old, '#ffd400', zh), 'Cite Check · 证据 · 2 处引用用到这段原文 · 部分支持\n\n（扫描版：文字来自 MinerU OCR，高亮位置为估算）');
+	assert.equal(currentEvidenceComment('Cite Check · Evidence · 1 citation in “T” uses this passage\n\nPage 2 [4]: “x”', '#5fb236', outputLabels('en')), 'Cite Check · Evidence · 1 citation uses this passage · Supported');
+	assert.equal(currentEvidenceComment('Cite Check · 证据：older wording', '#ff6666', zh), 'Cite Check · 证据');
+	assert.equal(currentEvidenceComment('Cite Check · 证据 · 2 处引用用到这段原文 · 部分支持', '#ffd400', zh), null, 'already current');
+	assert.equal(currentEvidenceComment('Cite Check\n\n[1] 支持', '#5fb236', zh), null, 'a citation highlight');
+	assert.equal(currentEvidenceComment('my own note', '#5fb236', zh), null);
+});

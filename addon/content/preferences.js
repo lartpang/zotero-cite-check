@@ -29,6 +29,10 @@
 	const copy = kind => addon.copyMCPConfig(kind).then((r) => {
 		if (r.ok) show('cite-check-pref-mcp-copied');
 		else if (r.reason === 'http-off') show('cite-check-pref-mcp-http-off');
+		else if (r.reason === 'token') {
+			const note = byId('cite-check-mcp-copied');
+			if (note) document.l10n.setAttributes(note, 'cite-check-pref-mcp-token-failed', { error: r.error || '' });
+		}
 		else {
 			const note = byId('cite-check-mcp-copied');
 			if (note) document.l10n.setAttributes(note, 'cite-check-pref-mcp-bridge-failed', { error: r.error || '' });

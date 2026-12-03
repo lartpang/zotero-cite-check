@@ -7,8 +7,7 @@ import { newProject } from '../../src/lib/project-model.js';
 import { exportProject, loadAnalysis } from '../../src/zotero/export.js';
 import { projectDir } from '../../src/zotero/project.js';
 import { clearAnnotations, setHumanVerdict, writeBack } from '../../src/zotero/writeback.js';
-import { cleanEvidenceComments, migrateProjects, projectResults, readRecord, recordItem } from '../../src/zotero/record.js';
-import { evidenceComment } from '../../src/lib/annotate.js';
+import { cleanLegacyEvidenceComments, migrateProjects, projectResults, readRecord, recordItem, tidyProjectFolders, tidyRecords } from '../../src/zotero/record.js';
 import { outputLabels } from '../../src/lib/labels.js';
 import { createItemWithPdfPages } from './fixtures.js';
 
@@ -269,6 +268,9 @@ describe('write-back: annotations and the annotation note', function () {
 		const rows = (await IOUtils.readUTF8(PathUtils.join(dir, 'results.jsonl'))).trim().split('\n').map(l => JSON.parse(l));
 		const one = rows.find(x => x.ref === '1');
 		Object.assign(one, { human_verdict: '不支持', human_note: 'from 0.15', human_at: '2026-01-01T00:00:00Z' });
+		// A verdict given after that write-back (a local review since): not into the record yet.
+		const two = rows.find(x => x.ref === '2');
+		Object.assign(two, { human_verdict: '支持', human_note: 'after the write-back', human_at: '2099-01-01T00:00:00Z' });
 		await IOUtils.writeUTF8(PathUtils.join(dir, 'results.jsonl'), toJSONL(rows));
 		const legacy = { ...r.record.annotations.map, note: r.note.key };
 		legacy.evidence = { ...legacy.evidence, [victim.key]: { attachment_key: cited.attachment.key, cite_ids: [] } };
@@ -276,6 +278,10 @@ describe('write-back: annotations and the annotation note', function () {
 		assert.deepEqual(await migrateProjects(), { records: 1, waiting: 0 });
 		const { record } = await readRecord(citing.parent);
 		assert.equal(record.human[one.cite_id].note, 'from 0.15');
+		assert.notProperty(record.human, two.cite_id, 'not what came after the write-back');
+		assert.equal((await projectResults(project)).rows.find(x => x.cite_id === two.cite_id).human_note, 'after the write-back', 'still shown here');
+		await tidyProjectFolders();
+		assert.notInclude(await IOUtils.readUTF8(PathUtils.join(dir, 'results.jsonl')), 'human_verdict', 'no copies left in the folder');
 		assert.equal(record.annotations.note, r.note.key);
 		assert.notProperty(record.annotations.map.evidence, victim.key, 'only what the note links');
 		assert.isFalse(await IOUtils.exists(PathUtils.join(dir, 'annotations.json')));
@@ -294,12 +300,13 @@ describe('write-back: annotations and the annotation note', function () {
 		evidence.annotationComment = 'Cite Check · 证据 · 《Citing》中 1 处引用用到这段原文\n\n第 1 页 [1]：“Earlier work showed that cats sleep a lot.”\n理由：原文写了。\n\n（扫描版：文字来自 MinerU OCR，高亮位置为估算）';
 		await evidence.saveTx();
 		const L = outputLabels('zh');
-		assert.equal(await cleanEvidenceComments(uses => evidenceComment(uses, L), L.evidenceBare), 1);
+		// Found in the whole database, not through the project folders.
+		assert.deepEqual(await cleanLegacyEvidenceComments(L), { changed: 1, skipped: 0 });
 		assert.match(evidence.annotationComment, /^Cite Check · 证据 · 1 处引用用到这段原文 · /);
 		assert.notInclude(evidence.annotationComment, 'Earlier work');
 		assert.notInclude(evidence.annotationComment, 'Citing');
 		assert.include(evidence.annotationComment, 'MinerU OCR');
-		assert.equal(await cleanEvidenceComments(uses => evidenceComment(uses, L), L.evidenceBare), 0, 'once');
+		assert.deepEqual(await cleanLegacyEvidenceComments(L), { changed: 0, skipped: 0 }, 'once');
 		assert.isOk(Zotero.Items.get(r.note.id));
 	});
 
@@ -323,5 +330,28 @@ describe('write-back: annotations and the annotation note', function () {
 		assert.equal((await readRecord(citing.parent)).record.human[one.cite_id].note, 'waiting');
 		assert.include(r.note.getNote(), 'waiting');
 		assert.notOk(JSON.parse(Zotero.Prefs.get(`${PREF_PREFIX}.legacyHumanVerdicts`, true) || '{}')[project.project_id], 'no longer waiting');
+	});
+
+	it('records and project files of older versions are tidied: only kept fields, no private links', async function () {
+		await writeBack(project);
+		const item = recordItem(citing.parent);
+		const path = await item.getFilePathAsync();
+		const raw = await IOUtils.readJSON(path);
+		raw.results[0].local_path = '/Users/someone/paper.pdf';
+		raw.results[0].debug = { headers: { authorization: 'Bearer x' } };
+		await IOUtils.writeJSON(path, raw);
+		assert.equal(await tidyRecords(), 1);
+		const text = await IOUtils.readUTF8(path);
+		assert.notInclude(text, 'local_path');
+		assert.notInclude(text, 'Bearer');
+		assert.equal(await tidyRecords(), 0, 'once');
+		const projectPath = PathUtils.join(projectDir(project.project_id), 'project.json');
+		const pj = await IOUtils.readJSON(projectPath);
+		pj.references[0].text += ' Data: https://data.example.org/get?token=SECRETtoken123 doi.org/10.9999/x?token=FAKE';
+		await IOUtils.writeJSON(projectPath, pj);
+		await tidyProjectFolders();
+		const tidied = await IOUtils.readUTF8(projectPath);
+		assert.notInclude(tidied, 'SECRETtoken123');
+		assert.include(tidied, '<link removed>');
 	});
 });

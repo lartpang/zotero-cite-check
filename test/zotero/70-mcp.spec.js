@@ -91,6 +91,13 @@ describe('MCP server inside Zotero', function () {
 		assert.notInclude(JSON.stringify(config.stdio), mcpToken());
 		const file = await ensureTokenFile();
 		assert.equal((await IOUtils.readUTF8(file)).trim(), mcpToken());
+		if (!Zotero.isWin) {
+			assert.equal((await IOUtils.stat(file)).permissions & 0o777, 0o600);
+			// A file that became readable by others (restored from a backup, say) is made private again.
+			await IOUtils.setPermissions(file, 0o644);
+			await ensureTokenFile();
+			assert.equal((await IOUtils.stat(file)).permissions & 0o777, 0o600);
+		}
 		assert.include(config.stdio.mcpServers['zotero-cite-check'].args, file);
 		assert.isNull(config.json, 'no plain HTTP configuration unless allowed');
 		assert.throws(() => mcpClientConfig('cite-check.mjs'), /not installed/, 'never a relative script that gets the token');

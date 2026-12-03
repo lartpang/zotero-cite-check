@@ -9,8 +9,7 @@ import {
 } from './commands.js';
 import { createReaderHook } from './ui/reader-hook.js';
 import { PREF_PREFIX } from './constants.js';
-import { cleanEvidenceComments, migrateProjects } from './zotero/record.js';
-import { evidenceComment } from './lib/annotate.js';
+import { cleanLegacyEvidenceComments, migrateProjects, tidyProjectFolders, tidyRecords } from './zotero/record.js';
 import { resultLabels } from './zotero/language.js';
 import { agentSettings, exportCitingText, installBridge, withdrawCitingTexts } from './zotero/export.js';
 import { agentProjects, allowProjectForAgents, ensureTokenFile, mcpClientConfig, mcpEnabled, mcpToken, mcpURL, mcpWriteAllowed, projectAllowedForAgents, registerMCPEndpoint } from './zotero/mcp-host.js';
@@ -20,7 +19,7 @@ import { registerMenus } from './menus.js';
 import { closeImportWindows } from './ui/import-window.js';
 import { registerSection } from './ui/section.js';
 import { projectIdOf } from './lib/project-model.js';
-import { loadProject, projectsRoot } from './zotero/project.js';
+import { loadProject, projectsRoot, rememberRoot } from './zotero/project.js';
 
 const PROJECT_DIR_RE = /^p_(\d+)_([A-Z0-9]{8})$/;
 
@@ -151,16 +150,19 @@ export function createAddon() {
 
 			// "Give agents the full text of the paper" turned off (now, or while Cite Check was not running): take the
 			// paper's text out of every project folder, not only the next one exported.
-			const withdraw = () => {
+			// Turned off now: what could not be cleaned is listed. At start: cleaned again quietly (a disk that was not
+			// mounted, a folder that failed before).
+			const withdraw = (report) => {
 				if (!exportCitingText()) {
-					withdrawCitingTexts().then(({ failed }) => {
-						if (failed.length) addon.alert('cite-check-withdraw-failed', { count: failed.length, folders: failed.join('\n') });
+					withdrawCitingTexts().then(({ failed, unavailable }) => {
+						const left = [...failed, ...unavailable];
+						if (report && left.length) addon.alert('cite-check-withdraw-failed', { count: left.length, folders: left.join('\n') });
 					}).catch(e => Zotero.logError(e));
 				}
 			};
-			const citingObserver = Zotero.Prefs.registerObserver(`${PREF_PREFIX}.exportCitingText`, withdraw, true);
+			const citingObserver = Zotero.Prefs.registerObserver(`${PREF_PREFIX}.exportCitingText`, () => withdraw(true), true);
 			cleanups.push(() => Zotero.Prefs.unregisterObserver(citingObserver));
-			withdraw();
+			withdraw(false);
 			installBridge().then((path) => {
 				bridgePath = path;
 			}).catch(e => Zotero.logError(e));
@@ -169,20 +171,24 @@ export function createAddon() {
 			for (const old of ['annotationMapSecret', 'annotationMapsSigned', 'humanVerdictsSigned']) Zotero.Prefs.clear(`${PREF_PREFIX}.${old}`, true);
 
 			readerHook = createReaderHook(addon, actions);
-			// After updating: projects of older versions move to check records (only those written back before; see
-			// migrateProjects), and old evidence comments lose the paper's text. Both steps can run again safely.
-			const MIGRATION = 2;
-			if ((Zotero.Prefs.get(`${PREF_PREFIX}.migrationLevel`, true) || 0) < MIGRATION) {
-				(async () => {
+			// After updating: projects of older versions move to check records (only those written back before, with what
+			// that write-back had; see migrateProjects), their folders and records are tidied (once). Old evidence comments
+			// lose the paper's text: searched in the whole database at every start, so highlights that sync in later or
+			// belong to moved folders are covered too.
+			const MIGRATION = 3;
+			(async () => {
+				rememberRoot();
+				if ((Zotero.Prefs.get(`${PREF_PREFIX}.migrationLevel`, true) || 0) < MIGRATION) {
 					await migrateProjects();
-					const L = resultLabels();
-					const cleaned = await cleanEvidenceComments(uses => evidenceComment(uses, L), L.evidenceBare);
+					await tidyProjectFolders();
+					await tidyRecords();
 					Zotero.Prefs.set(`${PREF_PREFIX}.migrationLevel`, MIGRATION, true);
 					Zotero.Prefs.clear(`${PREF_PREFIX}.recordMigrated`, true);
-					await readerHook?.reload();
-					if (cleaned) addon.alert('cite-check-migrated-evidence', { count: cleaned });
-				})().catch(e => Zotero.logError(e));
-			}
+				}
+				const { changed } = await cleanLegacyEvidenceComments(resultLabels());
+				await readerHook?.reload();
+				if (changed) addon.alert('cite-check-migrated-evidence', { count: changed });
+			})().catch(e => Zotero.logError(e));
 			cleanups.push(() => {
 				readerHook.destroy();
 				readerHook = null;
@@ -284,7 +290,7 @@ export function createAddon() {
 			}
 			catch (e) {
 				Zotero.logError(e);
-				return { ok: false, reason: 'bridge', error: e?.message || String(e) };
+				return { ok: false, reason: 'token', error: e?.message || String(e) };
 			}
 			const config = mcpClientConfig(path, tokenFile);
 			if (kind === 'json' && !config.json) return { ok: false, reason: 'http-off' };
