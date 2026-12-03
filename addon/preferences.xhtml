@@ -1,0 +1,83 @@
+<linkset>
+	<html:link rel="localization" href="cite-check.ftl"/>
+</linkset>
+<vbox id="cite-check-prefs">
+	<groupbox>
+		<label><html:h2 data-l10n-id="cite-check-pref-analyzer-title"/></label>
+		<html:label for="cite-check-pref-agent" data-l10n-id="cite-check-pref-agent"/>
+		<menulist id="cite-check-pref-agent" preference="extensions.cite-check.agent">
+			<menupopup>
+				<menuitem value="claude" label="Claude Code"/>
+				<menuitem value="codex" label="Codex"/>
+				<menuitem value="gemini" label="Gemini CLI"/>
+				<menuitem value="copilot" label="Copilot CLI"/>
+				<menuitem value="custom" data-l10n-id="cite-check-pref-agent-custom"/>
+			</menupopup>
+		</menulist>
+		<html:label for="cite-check-pref-agent-model" data-l10n-id="cite-check-pref-agent-model"/>
+		<html:input id="cite-check-pref-agent-model" type="text" preference="extensions.cite-check.agentModel"/>
+		<html:label for="cite-check-pref-agent-command" data-l10n-id="cite-check-pref-agent-command"/>
+		<html:input id="cite-check-pref-agent-command" type="text" spellcheck="false" preference="extensions.cite-check.agentCommand"/>
+		<description class="description-secondary" data-l10n-id="cite-check-pref-agent-help"/>
+		<html:label for="cite-check-pref-result-language" data-l10n-id="cite-check-pref-result-language"/>
+		<menulist id="cite-check-pref-result-language" preference="extensions.cite-check.resultLanguage">
+			<menupopup>
+				<menuitem value="auto" data-l10n-id="cite-check-pref-result-language-auto"/>
+				<menuitem value="zh" label="简体中文"/>
+				<menuitem value="en" label="English"/>
+			</menupopup>
+		</menulist>
+		<description class="description-secondary" data-l10n-id="cite-check-pref-result-language-help"/>
+		<html:label for="cite-check-pref-projects-dir" data-l10n-id="cite-check-pref-projects-dir"/>
+		<html:input id="cite-check-pref-projects-dir" type="text" preference="extensions.cite-check.projectsDir"/>
+		<checkbox id="cite-check-pref-citing-text" preference="extensions.cite-check.exportCitingText" data-l10n-id="cite-check-pref-citing-text"/>
+		<description class="description-secondary" data-l10n-id="cite-check-pref-citing-text-help"/>
+	</groupbox>
+	<groupbox>
+		<label><html:h2 data-l10n-id="cite-check-pref-mcp-title"/></label>
+		<checkbox id="cite-check-pref-mcp-enabled" preference="extensions.cite-check.mcpEnabled" data-l10n-id="cite-check-pref-mcp-enabled"/>
+		<checkbox id="cite-check-pref-mcp-write" preference="extensions.cite-check.mcpAllowWrite" data-l10n-id="cite-check-pref-mcp-write"/>
+		<description class="description-secondary" data-l10n-id="cite-check-pref-mcp-help"/>
+		<checkbox id="cite-check-pref-mcp-bearer" preference="extensions.cite-check.mcpAllowBearer" data-l10n-id="cite-check-pref-mcp-bearer"/>
+		<html:div id="cite-check-mcp-url" style="font-family: monospace; user-select: text; margin: 4px 0"/>
+		<hbox style="flex-wrap: wrap; gap: 4px">
+			<button id="cite-check-mcp-copy-claude" data-l10n-id="cite-check-pref-mcp-copy-claude"/>
+			<button id="cite-check-mcp-copy-json" data-l10n-id="cite-check-pref-mcp-copy-json"/>
+			<button id="cite-check-mcp-copy-stdio" data-l10n-id="cite-check-pref-mcp-copy-stdio"/>
+			<button id="cite-check-mcp-renew" data-l10n-id="cite-check-pref-mcp-renew"/>
+		</hbox>
+		<html:div id="cite-check-mcp-copied" style="min-height: 1.2em; user-select: text"/>
+		<label data-l10n-id="cite-check-pref-mcp-projects"/>
+		<html:div id="cite-check-mcp-projects" style="display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px"/>
+	</groupbox>
+	<groupbox>
+		<label><html:h2 data-l10n-id="cite-check-pref-fulltext-title"/></label>
+		<menulist id="cite-check-pref-fulltext-finder" preference="extensions.cite-check.fulltextFinder">
+			<menupopup>
+				<menuitem value="auto" data-l10n-id="cite-check-pref-fulltext-auto"/>
+				<menuitem value="zotero" data-l10n-id="cite-check-pref-fulltext-zotero"/>
+			</menupopup>
+		</menulist>
+		<html:div id="cite-check-fulltext-status" class="description-secondary" style="margin-top: 4px"/>
+	</groupbox>
+	<groupbox>
+		<label><html:h2 data-l10n-id="cite-check-pref-ocr-title"/></label>
+		<checkbox id="cite-check-pref-use-mineru" preference="extensions.cite-check.useMinerU" data-l10n-id="cite-check-pref-use-mineru"/>
+		<html:label for="cite-check-pref-mineru-command" data-l10n-id="cite-check-pref-mineru-command"/>
+		<html:input id="cite-check-pref-mineru-command" type="text" spellcheck="false" preference="extensions.cite-check.mineruCommand"/>
+		<html:label for="cite-check-pref-mineru-home" data-l10n-id="cite-check-pref-mineru-home"/>
+		<html:input id="cite-check-pref-mineru-home" type="text" spellcheck="false" preference="extensions.cite-check.mineruHome"/>
+		<html:div id="cite-check-mineru-status" class="description-secondary" style="margin-top: 4px; user-select: text"/>
+	</groupbox>
+	<groupbox>
+		<label><html:h2 data-l10n-id="cite-check-pref-import-title"/></label>
+		<checkbox id="cite-check-pref-from-reference" preference="extensions.cite-check.createFromReference" data-l10n-id="cite-check-pref-from-reference"/>
+		<description class="description-secondary" data-l10n-id="cite-check-pref-from-reference-help"/>
+	</groupbox>
+	<groupbox>
+		<label><html:h2 data-l10n-id="cite-check-pref-openalex-title"/></label>
+		<html:label for="cite-check-pref-openalex-key" data-l10n-id="cite-check-pref-openalex-key"/>
+		<html:input id="cite-check-pref-openalex-key" type="password" autocomplete="off" spellcheck="false" preference="extensions.cite-check.openalexApiKey"/>
+		<description class="description-secondary" data-l10n-id="cite-check-pref-openalex-help"/>
+	</groupbox>
+</vbox>

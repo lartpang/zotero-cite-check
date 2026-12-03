@@ -1,0 +1,27 @@
+{
+  "name": "zotero-cite-check",
+  "version": "0.16.0",
+  "private": true,
+  "type": "module",
+  "description": "Cite Check: verify that each citation in a paper is supported by the cited source, with linked annotations in both PDFs",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lartpang/zotero-cite-check.git"
+  },
+  "engines": {
+    "node": ">=22.8.0"
+  },
+  "scripts": {
+    "start": "zotero-plugin serve",
+    "build": "zotero-plugin build",
+    "test": "npm run test:unit && npm run test:zotero",
+    "test:unit": "node --test \"test/unit/*.test.js\"",
+    "test:zotero": "zotero-plugin test --exit-on-finish",
+    "sync:ref-peek": "node scripts/sync-ref-peek.mjs"
+  },
+  "devDependencies": {
+    "mocha": "12.0.3",
+    "zotero-plugin-scaffold": "0.9.4"
+  }
+}

@@ -1,0 +1,116 @@
+<?xml version="1.0"?>
+<?xml-stylesheet href="chrome://global/skin/"?>
+<?xml-stylesheet href="chrome://zotero/skin/zotero.css"?>
+<?xml-stylesheet href="chrome://zotero/skin/overlay.css"?>
+<?xml-stylesheet href="chrome://zotero-platform/content/overlay.css"?>
+<?xml-stylesheet href="chrome://zotero-platform/content/zotero.css"?>
+<?xml-stylesheet href="import.css"?>
+
+<window
+	xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+	xmlns:html="http://www.w3.org/1999/xhtml"
+	id="cc-window-import"
+	class="zotero-dialog"
+	data-l10n-id="cite-check-import-window"
+	data-l10n-attrs="title"
+	width="1060"
+	height="700"
+	onload="CCImport.init()"
+	onunload="CCImport.destroy()"
+>
+	<script>
+		Services.scriptloader.loadSubScript('chrome://zotero/content/include.js', this);
+		Services.scriptloader.loadSubScript('chrome://zotero/content/customElements.js', this);
+	</script>
+	<script src="import-view.js"/>
+	<script src="import.js"/>
+
+	<linkset>
+		<html:link rel="localization" href="branding/brand.ftl"/>
+		<html:link rel="localization" href="zotero.ftl"/>
+		<html:link rel="localization" href="cite-check-import.ftl"/>
+	</linkset>
+
+	<vbox flex="1" class="cc-root">
+		<html:div class="cc-header">
+			<html:div id="cc-title" class="cc-title"/>
+			<html:div id="cc-phase" class="cc-phase"/>
+			<html:div class="cc-bar-row">
+				<html:progress id="cc-bar" max="1" value="0"/>
+				<html:button id="cc-cancel" data-l10n-id="cite-check-import-cancel" disabled="true"/>
+			</html:div>
+			<html:div id="cc-chips" class="cc-chips"/>
+		</html:div>
+
+		<html:div class="cc-toolbar">
+			<html:label for="cc-filter" data-l10n-id="cite-check-import-filter-label"/>
+			<html:select id="cc-filter">
+				<html:option value="all" data-l10n-id="cite-check-import-filter-all"/>
+				<html:option value="unresolved" data-l10n-id="cite-check-import-filter-unresolved"/>
+				<html:option value="existing" data-l10n-id="cite-check-import-filter-existing"/>
+				<html:option value="new" data-l10n-id="cite-check-import-filter-new"/>
+				<html:option value="active" data-l10n-id="cite-check-import-filter-active"/>
+				<html:option value="cancelled" data-l10n-id="cite-check-import-filter-cancelled"/>
+			</html:select>
+			<html:span class="cc-spacer"/>
+			<html:button id="cc-retry-all" data-l10n-id="cite-check-import-retry-all" disabled="true"/>
+			<html:button id="cc-copy-unresolved" data-l10n-id="cite-check-import-copy-unresolved" disabled="true"/>
+			<html:button id="cc-copy-all" data-l10n-id="cite-check-import-copy-all"/>
+		</html:div>
+
+		<html:div id="cc-table-wrap" class="cc-table-wrap" tabindex="0">
+			<html:table class="cc-table">
+				<html:colgroup>
+					<html:col style="width: 6%"/>
+					<html:col style="width: 36%"/>
+					<html:col style="width: 12%"/>
+					<html:col style="width: 29%"/>
+					<html:col style="width: 10%"/>
+					<html:col style="width: 7%"/>
+				</html:colgroup>
+				<html:thead>
+					<html:tr>
+						<html:th data-l10n-id="cite-check-import-col-ref"/>
+						<html:th data-l10n-id="cite-check-import-col-reference"/>
+						<html:th data-l10n-id="cite-check-import-col-status"/>
+						<html:th data-l10n-id="cite-check-import-col-result"/>
+						<html:th data-l10n-id="cite-check-import-col-source"/>
+						<html:th class="cc-num" data-l10n-id="cite-check-import-col-time"/>
+					</html:tr>
+				</html:thead>
+				<html:tbody id="cc-rows"/>
+			</html:table>
+			<html:div id="cc-empty" class="cc-empty" data-l10n-id="cite-check-import-empty" hidden="true"/>
+		</html:div>
+
+		<html:div id="cc-detail" class="cc-detail" hidden="true">
+			<html:div class="cc-detail-text" id="cc-d-text"/>
+			<html:div class="cc-detail-grid">
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-guess"/>
+				<html:span id="cc-d-guess" class="cc-v"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-status"/>
+				<html:span id="cc-d-status" class="cc-v"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-source"/>
+				<html:span id="cc-d-source" class="cc-v"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-doi"/>
+				<html:span id="cc-d-doi" class="cc-v cc-mono"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-arxiv"/>
+				<html:span id="cc-d-arxiv" class="cc-v cc-mono"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-matched"/>
+				<html:span id="cc-d-title" class="cc-v"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-candidate"/>
+				<html:span id="cc-d-candidate" class="cc-v"/>
+				<html:span class="cc-k" data-l10n-id="cite-check-import-detail-reason"/>
+				<html:span id="cc-d-reason" class="cc-v cc-mono"/>
+			</html:div>
+			<html:div id="cc-d-message" class="cc-message" hidden="true"/>
+			<html:div class="cc-buttons">
+				<html:button id="cc-show" data-l10n-id="cite-check-import-show-item" disabled="true"/>
+				<html:button id="cc-retry" data-l10n-id="cite-check-import-retry" disabled="true"/>
+				<html:button id="cc-identifier" data-l10n-id="cite-check-import-enter-identifier" disabled="true"/>
+				<html:button id="cc-url" data-l10n-id="cite-check-import-enter-url" disabled="true"/>
+				<html:button id="cc-copy-ref" data-l10n-id="cite-check-import-copy-reference"/>
+			</html:div>
+		</html:div>
+	</vbox>
+</window>
