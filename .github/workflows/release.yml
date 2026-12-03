@@ -40,9 +40,15 @@ jobs:
           fi
           echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
+      # A plain clone, not actions/checkout: this repository uses SHA-256 object names, and actions/checkout sets up a
+      # SHA-1 repository first ("mismatched algorithms: client sha1; server sha256"). git clone takes the server's format.
+      - name: Check out the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            clone --quiet --depth 1 --branch "$TAG" "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git log --oneline -1
 
       - uses: actions/setup-node@v4
         with:
